@@ -1,6 +1,6 @@
 # Bundle 1: Scientific feasibility and prior-art research
 
-Status: preliminary desk research; not a completed or scientifically validated bundle.
+Status: bounded desk-research deliverables prepared; restricted closure proposed, subject to Sponsor approval and merge. No scientific validation claimed.
 
 ## Scope
 
@@ -24,6 +24,6 @@ Public background sources:
 
 ## Delivery status
 
-A private staged evidence record covers preliminary feasibility, public-source prior art, proposed benchmark protocols and research risks. It is deliberately not reproduced in this repository. Detailed patent family/claim review, device-specific validation and acceptance of benchmark thresholds remain outstanding. No device tests or application implementation have been performed.
+A private staged evidence record covers preliminary feasibility, public-source prior art, proposed benchmark protocols and research risks. It is deliberately not reproduced in this repository. An expanded public-source patent screen has been documented privately; official registry status, full independent-claim and territorial review remain incomplete. Proposed benchmark protocols and quantitative metrics are documented privately; device-specific threshold lock belongs to Bundle 2 and confirmatory physical validation belongs to Bundle 14. No device tests or application implementation have been performed.
 
-This public repository increment establishes the research and disclosure boundary. It does not establish novelty, legal freedom to operate, scientific performance, final architecture, or commercial readiness. Bundle 1 remains open until the remaining research and governance gates are addressed and the Sponsor approves closure.
+This public repository increment establishes the research and disclosure boundary. It does not establish novelty, legal freedom to operate, scientific performance, final architecture, or commercial readiness. Restricted closure is proposed for desk research only. All unsupported capabilities remain inactive. Before selecting or publicly disclosing a potentially overlapping implementation, review relevant patent claims and official territorial status; do not infer legal clearance. Sponsor acceptance of restrictions and verified merge are required before Bundle 2.
