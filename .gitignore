@@ -1,0 +1,61 @@
+# Local credentials and signing materials
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+*.p8
+*.mobileprovision
+local.properties
+secrets/
+private/
+confidential/
+ip-private/
+research/private/
+# Build artefacts
+.gradle/
+**/build/
+**/.cxx/
+**/DerivedData/
+**/xcuserdata/
+*.xcuserstate
+.swiftpm/
+.build/
+CMakeFiles/
+CMakeCache.txt
+cmake-build-*/
+compile_commands.json
+*.o
+*.obj
+*.so
+*.dylib
+*.dll
+*.a
+# Python and local research environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+# Local data, raw captures and model checkpoints
+data/local/
+captures/
+datasets/
+checkpoints/
+*.dng
+*.raw
+*.fits
+*.fit
+*.pt
+*.pth
+*.onnx
+*.tflite
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
