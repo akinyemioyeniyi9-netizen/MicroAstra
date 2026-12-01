@@ -48,7 +48,7 @@ jobs:
           fi
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
-          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --no-daemon :app:assembleDebug :app:dependencies --configuration debugRuntimeClasspath
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:dependencies --configuration debugRuntimeClasspath
   ios-app:
     runs-on: macos-15
     timeout-minutes: 15
