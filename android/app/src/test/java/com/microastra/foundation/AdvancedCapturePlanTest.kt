@@ -9,4 +9,7 @@ class AdvancedCapturePlanTest {
     @Test fun invalidNumbersAndLensRejected(){for(q in listOf(CaptureRequestPlan("other"),CaptureRequestPlan("rear",frames=9),CaptureRequestPlan("rear",focus=Double.NaN),CaptureRequestPlan("rear",iso=100.0),CaptureRequestPlan("rear",iso=100.5,exposureNs=10000.0),CaptureRequestPlan("rear",focus=9.0)))assertFalse(AdvancedCapturePlan.review(profile,q).valid)}
     @Test fun noOriginalRejects(){assertFalse(AdvancedCapturePlan.review(profile.copy(jpeg=Reported.UNKNOWN,raw=Reported.UNKNOWN),CaptureRequestPlan("rear",true)).valid)}
     @Test fun provenanceRejectsFabricatedValues(){assertThrows(IllegalArgumentException::class.java){FrameProvenance("rear",OriginalFormat.DNG,1,1,-1,null,null,null,"",null,"unknown",0,1)}}
+    @Test fun fractionalNanosecondsRejected(){
+        assertFalse(AdvancedCapturePlan.review(profile,CaptureRequestPlan("rear",iso=100.0,exposureNs=1000.5)).valid)
+    }
 }

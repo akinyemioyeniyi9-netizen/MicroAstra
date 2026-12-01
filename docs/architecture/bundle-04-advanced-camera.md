@@ -7,3 +7,6 @@ Pure planning verifies selected camera, format fallback, reported range, paired 
 
 ## Buffer and original-byte contracts
 Android direct ByteBuffer and iOS locked Core Video plane views are synchronous, borrowed and read-only by contract; consumers must not retain the view, and no buffer is handed to the scientific engine yet. Bounds/stride and arithmetic checks, no fabricated calibration. Android uses a bounded streaming byte-copy and SHA-256; iOS uses bounded Data and CryptoKit SHA-256. These are tested byte-transport primitives, not validated RAW decoders or an integrated capture-to-storage pipeline. A failed copy must be discarded by its future atomic storage caller. Native capture output and metadata association, DNG integrity and deletion, lifetime, memory pressure and cross-device validation remain mandatory.
+
+## Corrective review
+Borrowed plane callbacks return no view; consumers must still not retain pointers. Core Video permits explicit BGRA or 8-bit luma layouts with format-derived stride and checked allocation extent. Synthetic Core Video allocation test is not camera-origin validation. Manual ISO/exposure must be positive; Android values must be integral. No capture activation or new dependencies.

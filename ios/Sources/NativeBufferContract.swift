@@ -12,10 +12,10 @@ enum NativeBufferContract {
         let (total,o4)=rows.addingReportingOverflow(row)
         return o3 || o4 ? nil:total
     }
-    static func withBorrowedPlane<T>(_ buffer:UnsafeRawBufferPointer,width:Int,height:Int,rowStride:Int,pixelStride:Int,sampleBytes:Int,consume:(UnsafeRawBufferPointer)throws->T)throws->T{
+    static func withBorrowedPlane(_ buffer:UnsafeRawBufferPointer,width:Int,height:Int,rowStride:Int,pixelStride:Int,sampleBytes:Int,consume:(UnsafeRawBufferPointer)throws->Void)throws{
         guard let n=requiredBytes(width:width,height:height,rowStride:rowStride,pixelStride:pixelStride,sampleBytes:sampleBytes) else{throw NativeBufferError.invalidExtent}
         guard n<=buffer.count,let p=buffer.baseAddress else{throw NativeBufferError.invalidBuffer}
-        return try consume(UnsafeRawBufferPointer(start:p,count:n))
+        try consume(UnsafeRawBufferPointer(start:p,count:n))
     }
 }
 // Byte-exact transport only. Container verification and actual capture metadata are separate.
@@ -33,18 +33,24 @@ import CoreVideo
 extension NativeBufferContract {
     // Caller must own the CVPixelBuffer for the full synchronous call.
     // No base address escapes by contract; callback must not retain the borrowed view.
-    static func withLockedPixelPlane<T>(_ buffer:CVPixelBuffer,plane:Int,pixelStride:Int,sampleBytes:Int,consume:(UnsafeRawBufferPointer)throws->T)throws->T {
+    static func withLockedPixelPlane(_ buffer:CVPixelBuffer,plane:Int,consume:(UnsafeRawBufferPointer)throws->Void)throws {
         guard plane>=0, CVPixelBufferLockBaseAddress(buffer,.readOnly)==kCVReturnSuccess else{throw NativeBufferError.invalidBuffer}
         defer{CVPixelBufferUnlockBaseAddress(buffer,.readOnly)}
         let planar=CVPixelBufferIsPlanar(buffer)
+        let format=CVPixelBufferGetPixelFormatType(buffer)
+        let pixelStride:Int
+        if format==kCVPixelFormatType_32BGRA && !planar && plane==0 {pixelStride=4}
+        else if format==kCVPixelFormatType_OneComponent8 && !planar && plane==0 {pixelStride=1}
+        else if (format==kCVPixelFormatType_420YpCbCr8BiPlanarFullRange || format==kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange) && planar && plane==0 {pixelStride=1}
+        else{throw NativeBufferError.invalidBuffer}
         guard planar ? plane<CVPixelBufferGetPlaneCount(buffer):plane==0 else{throw NativeBufferError.invalidBuffer}
         let width=planar ? CVPixelBufferGetWidthOfPlane(buffer,plane):CVPixelBufferGetWidth(buffer)
         let height=planar ? CVPixelBufferGetHeightOfPlane(buffer,plane):CVPixelBufferGetHeight(buffer)
         let stride=planar ? CVPixelBufferGetBytesPerRowOfPlane(buffer,plane):CVPixelBufferGetBytesPerRow(buffer)
         let address=planar ? CVPixelBufferGetBaseAddressOfPlane(buffer,plane):CVPixelBufferGetBaseAddress(buffer)
-        guard let addr=address,let extent=requiredBytes(width:width,height:height,rowStride:stride,pixelStride:pixelStride,sampleBytes:sampleBytes) else{throw NativeBufferError.invalidExtent}
-        // The platform reports dimensions and row stride for the locked plane.
-        return try consume(UnsafeRawBufferPointer(start:addr,count:extent))
+        guard let addr=address,let extent=requiredBytes(width:width,height:height,rowStride:stride,pixelStride:pixelStride,sampleBytes:pixelStride),extent<=CVPixelBufferGetDataSize(buffer) else{throw NativeBufferError.invalidExtent}
+        // The platform owns the plane until unlock; callback must not retain the pointer.
+        try consume(UnsafeRawBufferPointer(start:addr,count:extent))
     }
 }
 #endif

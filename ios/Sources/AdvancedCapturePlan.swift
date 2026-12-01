@@ -28,8 +28,8 @@ enum AdvancedCapturePlan {
         if q.frames>1 && p.burst != .reported{issues.append("Burst capability is not reported; select one frame.")}
         if let v=q.focus,p.focus?.contains(v) != true{issues.append("Manual focus unavailable or outside reported range.")}
         if (q.iso==nil) != (q.exposureNs==nil){issues.append("Supply both ISO and exposure, or use automatic exposure.")}
-        if let v=q.iso,p.iso?.contains(v) != true{issues.append("ISO unavailable or outside reported range.")}
-        if let v=q.exposureNs,p.exposureNs?.contains(v) != true{issues.append("Exposure unavailable or outside reported range.")}
+        if let v=q.iso, p.iso?.contains(v) != true || v<=0{issues.append("ISO unavailable or outside reported range.")}
+        if let v=q.exposureNs, p.exposureNs?.contains(v) != true || v<=0{issues.append("Exposure unavailable or outside reported range.")}
         let format:OriginalFormat? = q.preferRaw && p.raw == .reported ? .dng : (p.jpeg == .reported ? .jpeg:nil)
         if q.preferRaw && format == .jpeg{notes.append("RAW not confirmed; proposed fallback is original processed JPEG, not RAW.")}
         if format==nil{issues.append("No supported original format reported.")}
@@ -42,7 +42,7 @@ struct FrameProvenance {
     let sensorTimestampNs:Int64?;let exposureNs:Int64?;let iso:Double?;let focus:Double?
     let focusUnit:String;let focalLengthMm:Double?;let clockDomain:String;let frameIndex:Int;let frameCount:Int
     var valid:Bool{
-        !cameraId.isEmpty && width>0 && height>0 && !clockDomain.isEmpty &&
+        !cameraId.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && width>0 && height>0 && !clockDomain.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty &&
         (sensorTimestampNs.map{$0>=0} ?? true) && (exposureNs.map{$0>0} ?? true) &&
         (iso.map{$0.isFinite && $0>0} ?? true) && (focus.map{$0.isFinite && $0>=0 && !focusUnit.isEmpty} ?? true) &&
         (focalLengthMm.map{$0.isFinite && $0>0} ?? true) && (1...AdvancedCapturePlan.maxResearchFrames).contains(frameCount) && frameIndex>=0 && frameIndex<frameCount

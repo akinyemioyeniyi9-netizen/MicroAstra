@@ -29,8 +29,8 @@ object AdvancedCapturePlan {
         if(request.frames>1 && profile.burst!=Reported.REPORTED)issues+="Burst capability is not reported; select one frame."
         if(request.focus!=null && profile.focus?.contains(request.focus)!=true)issues+="Manual focus unavailable or outside reported range."
         if((request.iso==null)!=(request.exposureNs==null))issues+="Supply both ISO and exposure, or use automatic exposure."
-        if(request.iso!=null && (profile.iso?.contains(request.iso)!=true || request.iso%1.0!=0.0))issues+="ISO unavailable or outside reported integer range."
-        if(request.exposureNs!=null && profile.exposureNs?.contains(request.exposureNs)!=true)issues+="Exposure unavailable or outside reported range."
+        if(request.iso!=null && (profile.iso?.contains(request.iso)!=true || request.iso<=0.0 || request.iso%1.0!=0.0))issues+="ISO unavailable or outside reported integer range."
+        if(request.exposureNs!=null && (profile.exposureNs?.contains(request.exposureNs)!=true || request.exposureNs<=0.0 || request.exposureNs%1.0!=0.0))issues+="Exposure unavailable or outside reported range."
         val format=when {
             request.preferRaw && profile.raw==Reported.REPORTED -> OriginalFormat.DNG
             profile.jpeg==Reported.REPORTED -> OriginalFormat.JPEG

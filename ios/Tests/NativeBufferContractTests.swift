@@ -1,5 +1,8 @@
 import XCTest
 import Foundation
+#if canImport(CoreVideo)
+import CoreVideo
+#endif
 @testable import MicroAstraFoundation
 final class NativeBufferContractTests:XCTestCase{
     func testPaddedExtent()throws{
@@ -22,4 +25,14 @@ final class NativeBufferContractTests:XCTestCase{
         XCTAssertEqual(r.sha256,"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
         XCTAssertThrowsError(try OriginalFrameRecord.copyOriginal(data,maximumBytes:2))
     }
+    #if canImport(CoreVideo)
+    func testNativeBGRABuffer()throws{
+        var pixel:CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(kCFAllocatorDefault,8,4,kCVPixelFormatType_32BGRA,nil,&pixel),kCVReturnSuccess)
+        let buffer=try XCTUnwrap(pixel)
+        let stride=CVPixelBufferGetBytesPerRow(buffer)
+        try NativeBufferContract.withLockedPixelPlane(buffer,plane:0){view in XCTAssertEqual(view.count,3*stride+32)}
+        XCTAssertThrowsError(try NativeBufferContract.withLockedPixelPlane(buffer,plane:1){_ in })
+    }
+    #endif
 }
