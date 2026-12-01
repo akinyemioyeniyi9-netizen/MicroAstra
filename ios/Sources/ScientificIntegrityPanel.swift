@@ -8,20 +8,21 @@ struct ScientificIntegrityPanel:View{
     @State private var request=0
     var body:some View{
         VStack(alignment:.leading,spacing:8){
-            Text("Scientific integrity").font(.headline)
-            Text(ScientificIntegrity.origin(selected:source != nil).rawValue)
-            Text("Captured, reconstructed, inferred and external reference imagery are distinct categories. This viewer does not establish capture authenticity or produce reconstructed, inferred or reference observations.")
+            StatusChip(text:ScientificIntegrity.origin(selected:source != nil).rawValue,tone:source == nil ? .caution : .neutral)
+            Text("Captured, reconstructed, inferred and reference imagery are distinct categories. This viewer does not establish capture authenticity or produce reconstructed, inferred or reference observations.")
             if source != nil{
-                Button("Inspect current original bytes"){request+=1}.frame(minHeight:44)
-                if !status.isEmpty{Text(status)}
+                Button{request+=1}label:{Label("Inspect current original bytes",systemImage:"number").frame(maxWidth:.infinity,minHeight:44)}.buttonStyle(.bordered)
+                if !status.isEmpty{Text(status).foregroundColor(.secondary)}
                 if let value=snapshot{
-                    Text("Stored byte count: \(value.length)")
-                    Text("SHA-256: \(value.sha256)").textSelection(.enabled)
-                    Text("Stored timestamp (epoch ms): \(value.createdMillis); not a verified sensor time.")
+                    VStack(alignment:.leading,spacing:4){
+                        Text("\(InstrumentFormat.bytes(value.length)) · stored \(InstrumentFormat.date(value.createdMillis))")
+                        Text("SHA-256").font(.caption2.weight(.semibold)).foregroundColor(.secondary)
+                        Text(value.sha256).font(.system(.caption2,design:.monospaced)).textSelection(.enabled).accessibilityLabel("SHA-256 fingerprint")
+                        Text("Stored time is not a verified sensor time.").font(.caption).foregroundColor(.secondary)
+                    }
                 }
             }
-            Text("Resolution, calibration, uncertainty, measurements, supported-detail verification and confidence maps are unavailable. Unresolved regions must not be treated as resolved.")
-            Text("Display-only transforms do not alter originals. Inspection creates no persistent fingerprint or audit record. Original deletion remains available.")
+            Text("Resolution, calibration, uncertainty, measurements, supported-detail verification and confidence maps are unavailable. Unresolved regions must not be treated as resolved. Display transforms never alter originals, and inspection keeps no record.").font(.caption).foregroundColor(.secondary)
         }.task(id:request){
             guard request>0,let item=source else{return}
             snapshot=nil;status="Inspecting stored bytes…"
