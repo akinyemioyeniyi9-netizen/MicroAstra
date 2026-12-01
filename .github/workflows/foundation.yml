@@ -84,6 +84,8 @@ jobs:
         run: python3 validation/b15/inspect_build.py ios "$RUNNER_TEMP/ma-ios/Build/Products/Debug-iphonesimulator/MicroAstra.app"
       - name: Build and inspect restricted iPhone IPA (no upload)
         run: bash validation/b16/build_iphone.sh "$RUNNER_TEMP/ma-iphone"
+      - name: Build isolated iPhone camera validation harness (no upload)
+        run: bash validation/b17/build_camera_lab.sh "$RUNNER_TEMP/ma-camera-lab"
   design-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
