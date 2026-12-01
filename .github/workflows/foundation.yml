@@ -59,18 +59,20 @@ jobs:
       - name: Inspect restricted Android debug APK
         run: python3 validation/b15/inspect_build.py android android/app/build/outputs/apk/debug/app-debug.apk
   ios-app:
-    # Standard (free for public repositories) GitHub-hosted Intel macOS 15 image.
-    # On 1 December 2026 every job targeting the arm64 macOS pool (macos-15 and
-    # macos-26) was rejected by GitHub with "The job was not acquired by Runner
-    # of type hosted even after multiple attempts" plus the notice "Due to
-    # capacity constraints, jobs targeting macOS arm64 runners may experience
-    # longer queue times". macos-15-intel draws from the separate x86_64 pool and
-    # carries the same macOS 15 / Xcode toolchain as the last green macos-15 runs.
-    runs-on: macos-15-intel
+    # Standard free Intel macOS runner for public repositories.
+    # B17: macos-15-intel was cancelled twice before a runner started;
+    # try the supported macOS 26 Intel image without returning to the ARM pool.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         id: source
+      - name: Record Apple toolchain
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          swift --version
       - name: Swift integration tests
         run: swift test
       - name: Generate iOS application icons
