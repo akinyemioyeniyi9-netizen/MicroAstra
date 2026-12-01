@@ -2,8 +2,8 @@ package com.microastra.foundation
 import org.junit.Assert.*
 import org.junit.Test
 class BrandMotionTest {
-    @Test fun systemRemoveAnimationsAlwaysReduces(){assertTrue(MotionPolicy.reduced(0f,false));assertTrue(MotionPolicy.reduced(Float.NaN,false));assertTrue(MotionPolicy.reduced(1f,true));assertFalse(MotionPolicy.reduced(1f,false))}
-    @Test fun reducedTransitionsAreInstant(){assertEquals(0,MotionPolicy.transitionMs(0f,false));assertEquals(0,MotionPolicy.transitionMs(1f,true));assertEquals(BrandMotion.SCREEN_TRANSITION_MS,MotionPolicy.transitionMs(1f,false));assertEquals(BrandMotion.SCREEN_TRANSITION_MS*2,MotionPolicy.transitionMs(10f,false))}
+    @Test fun systemRemoveAnimationsReduces(){assertTrue(MotionPolicy.reduced(0f));assertTrue(MotionPolicy.reduced(Float.NaN));assertFalse(MotionPolicy.reduced(1f));assertFalse(MotionPolicy.reduced(0.5f))}
+    @Test fun reducedTransitionsAreInstant(){assertEquals(0,MotionPolicy.transitionMs(0f));assertEquals(BrandMotion.SCREEN_TRANSITION_MS,MotionPolicy.transitionMs(1f));assertEquals(BrandMotion.SCREEN_TRANSITION_MS*2,MotionPolicy.transitionMs(10f))}
     @Test fun launchStartsEmptyAndEndsComplete(){
         val start=LaunchTimeline.frame(0f);assertEquals(0f,start.aperture,0f);assertEquals(0f,start.star,0f);assertEquals(0f,start.wordmark,0f)
         val end=LaunchTimeline.complete;assertEquals(1f,end.aperture,0f);assertEquals(1f,end.ticks,0f);assertEquals(1f,end.star,0f);assertEquals(1f,end.sweep,0f);assertEquals(1f,end.wordmark,0f)

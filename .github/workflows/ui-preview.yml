@@ -58,10 +58,6 @@ jobs:
           xcrun simctl ui "$UDID" appearance light
           xcrun simctl launch "$UDID" $id -microastra.skipLaunch; sleep 4; shot 06-home-light; xcrun simctl terminate "$UDID" $id
           xcrun simctl launch "$UDID" $id -microastra.previewRoute Microscope; sleep 4; shot 07-microscope-light; xcrun simctl terminate "$UDID" $id
-          # In-app reduce motion: the launch sequence must be skipped and Home shown at once.
-          xcrun simctl ui "$UDID" appearance dark
-          xcrun simctl spawn "$UDID" defaults write $id microastra.reduceMotion -bool true
-          xcrun simctl launch "$UDID" $id; sleep 1.5; shot 08-reduce-motion-home
           ls -la "$out"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() }}

@@ -9,7 +9,6 @@ enum HomeRoute: String, Hashable, CaseIterable { case microscope = "Microscope",
 public struct FoundationView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
-    @AppStorage("microastra.reduceMotion") private var inAppReduceMotion = false
     @State private var launched = false
     @State private var path: [HomeRoute] = []
     private let store: ObservationStore
@@ -28,7 +27,7 @@ public struct FoundationView: View {
         _path = State(initialValue: route.map { [$0] } ?? [])
         skipLaunchForPreview = skip
     }
-    private var reduced: Bool { MotionPolicy.reduced(system: systemReduceMotion, inApp: inAppReduceMotion) }
+    private var reduced: Bool { MotionPolicy.reduced(system: systemReduceMotion) }
     public var body: some View {
         let colors = BrandColors.resolve(scheme)
         ZStack {
@@ -39,7 +38,7 @@ public struct FoundationView: View {
                         case .microscope: InstrumentView(instrument: .microscope, store: store)
                         case .telescope: InstrumentView(instrument: .telescope, store: store)
                         case .laboratory: GalleryView(store: store)
-                        case .settings: SettingsView(inAppReduceMotion: $inAppReduceMotion)
+                        case .settings: SettingsView()
                         }
                     }
             }
@@ -89,7 +88,7 @@ private struct HomeView: View {
                     }
                     HStack(spacing: 12) {
                         SecondaryTile(route: .laboratory, subtitle: "Your local observations", open: open)
-                        SecondaryTile(route: .settings, subtitle: "Privacy, motion, engine", open: open)
+                        SecondaryTile(route: .settings, subtitle: "Privacy and engine", open: open)
                     }
                     Text("Offline · On-device storage · No account").font(.footnote).foregroundColor(colors.secondaryText).frame(maxWidth: .infinity)
                 }
@@ -176,17 +175,8 @@ private struct SafetyCallout: View {
 }
 
 private struct SettingsView: View {
-    @Binding var inAppReduceMotion: Bool
     var body: some View {
         List {
-            Section {
-                Toggle(isOn: $inAppReduceMotion) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Reduce motion in MicroAstra")
-                        Text("Removes the launch animation, depth field and transitions. The system Reduce Motion setting is always respected.").font(.footnote).foregroundColor(.secondary)
-                    }
-                }
-            }
             Text("Privacy: observations stay in the app. No account, upload or analytics.")
             Text(captureValidationEnabled ? "Capture validation enabled" : "Camera access restricted")
             Text("Engine interface v\(EngineBridge.abiVersion)")

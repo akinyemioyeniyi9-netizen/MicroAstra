@@ -55,7 +55,7 @@ fun brandColors(dark: Boolean): BrandColors = if (dark) BrandColors(
 
 val LocalBrandColors = staticCompositionLocalOf { brandColors(true) }
 
-/** True when decorative motion must be removed (system "Remove animations" or the in-app switch). */
+/** True when decorative motion must be removed (system "Remove animations"). */
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
 fun systemAnimatorScale(context: Context): Float =
@@ -81,7 +81,7 @@ private val BrandShapes = Shapes(
 val BrandLabel = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 1.2.sp)
 
 @Composable
-fun MicroAstraTheme(inAppReduceMotion: Boolean, content: @Composable () -> Unit) {
+fun MicroAstraTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val scale = remember(context) { systemAnimatorScale(context) }
@@ -103,7 +103,7 @@ fun MicroAstraTheme(inAppReduceMotion: Boolean, content: @Composable () -> Unit)
     )
     CompositionLocalProvider(
         LocalBrandColors provides colors,
-        LocalReduceMotion provides MotionPolicy.reduced(scale, inAppReduceMotion),
+        LocalReduceMotion provides MotionPolicy.reduced(scale),
     ) {
         MaterialTheme(colorScheme = scheme, typography = BrandTypography, shapes = BrandShapes, content = content)
     }

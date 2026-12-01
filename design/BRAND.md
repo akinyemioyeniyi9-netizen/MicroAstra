@@ -67,7 +67,7 @@ Motion explains structure, it does not decorate data.
 
 The full launch is 2.2 s and can be skipped by tapping anywhere or the Skip button.
 
-**Reduced motion.** When the system setting is on (iOS Reduce Motion, Android Remove animations) or the in-app "Reduce motion in MicroAstra" switch is on, the launch sequence is not shown, loops freeze on a still frame, tilt is disabled and screens switch without zoom. The system setting always wins; the in-app switch can only reduce motion further.
+**Reduced motion.** There is no in-app switch. When the phone's own setting is on (iOS Reduce Motion, Android Remove animations), the launch sequence is not shown, loops freeze on a still frame, tilt is disabled and screens switch without zoom.
 
 ## Launch
 

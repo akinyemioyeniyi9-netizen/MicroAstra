@@ -46,11 +46,11 @@ public enum BrandMotion {
     public static let pressScale = 0.97
 }
 
-/// System Reduce Motion always wins; the in-app switch can only reduce further.
+/// Decorative motion follows the system Reduce Motion setting.
 public enum MotionPolicy {
-    public static func reduced(system: Bool, inApp: Bool) -> Bool { system || inApp }
-    public static func transitionSeconds(system: Bool, inApp: Bool) -> Double {
-        reduced(system: system, inApp: inApp) ? 0 : BrandMotion.screenTransitionMs / 1000
+    public static func reduced(system: Bool) -> Bool { system }
+    public static func transitionSeconds(system: Bool) -> Double {
+        reduced(system: system) ? 0 : BrandMotion.screenTransitionMs / 1000
     }
 }
 
@@ -61,6 +61,9 @@ public struct LaunchFrame: Equatable {
     public let star: Double
     public let sweep: Double
     public let wordmark: Double
+    public init(aperture: Double, ticks: Double, star: Double, sweep: Double, wordmark: Double) {
+        self.aperture = aperture; self.ticks = ticks; self.star = star; self.sweep = sweep; self.wordmark = wordmark
+    }
 }
 
 public enum LaunchTimeline {

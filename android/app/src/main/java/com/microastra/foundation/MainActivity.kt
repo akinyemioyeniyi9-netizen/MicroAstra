@@ -26,7 +26,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ripple
 import androidx.compose.ui.Alignment
@@ -74,19 +73,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val store=ObservationStore(File(filesDir,"observations"))
-        val prefs=getSharedPreferences("microastra_ui",MODE_PRIVATE)
         // Debug-only hook so CI can capture each screen for visual evidence; ignored in release builds.
         val previewRoute=if(BuildConfig.DEBUG) intent?.getStringExtra("microastra.previewRoute") else null
         val previewSkipLaunch=BuildConfig.DEBUG&&intent?.getBooleanExtra("microastra.skipLaunch",false)==true
         setContent {
-            var inAppReduce by remember{mutableStateOf(prefs.getBoolean("reduce_motion",false))}
-            MicroAstraTheme(inAppReduceMotion=inAppReduce){
+            MicroAstraTheme{
                 val reduce=LocalReduceMotion.current
                 var launched by rememberSaveable{mutableStateOf(false)}
                 Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
                     Crossfade(targetState=launched||reduce||previewSkipLaunch||previewRoute!=null,animationSpec=tween(if(reduce)0 else 500),label="launch"){ready->
                         // Once Home has been shown, never replay the launch (e.g. when reduce motion is switched off later).
-                        if(ready){LaunchedEffect(Unit){launched=true};MobileHome(store,foreground,previewRoute,inAppReduce){inAppReduce=it;prefs.edit().putBoolean("reduce_motion",it).apply()}}
+                        if(ready){LaunchedEffect(Unit){launched=true};MobileHome(store,foreground,previewRoute)}
                         else LaunchSequence{launched=true}
                     }
                 }
@@ -96,12 +93,12 @@ class MainActivity : ComponentActivity() {
 }
 private const val HOME="Home"
 private fun depthOf(route:String)=if(route==HOME)0 else 1
-@Composable private fun MobileHome(store:ObservationStore,foreground:Boolean,initialRoute:String?,inAppReduce:Boolean,onReduceChange:(Boolean)->Unit){
+@Composable private fun MobileHome(store:ObservationStore,foreground:Boolean,initialRoute:String?){
     var route by rememberSaveable{mutableStateOf(initialRoute?.takeIf{it in setOf("Microscope","Telescope","Laboratory","Settings")}?:HOME)}
     BackHandler(route!=HOME){route=HOME}
     val reduce=LocalReduceMotion.current
     val context=LocalContext.current
-    val ms=remember(reduce){MotionPolicy.transitionMs(systemAnimatorScale(context),reduce)}
+    val ms=remember(reduce){if(reduce)0 else MotionPolicy.transitionMs(systemAnimatorScale(context))}
     val colors=LocalBrandColors.current
     Box(Modifier.fillMaxSize().background(colors.background)){
         ApertureHalo()
@@ -116,7 +113,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
             else ScreenScaffold(current,onBack={route=HOME}){
                 when(current){
                     "Laboratory"->Gallery(store)
-                    "Settings"->SettingsContent(inAppReduce,onReduceChange)
+                    "Settings"->SettingsContent()
                     else->InstrumentScreen(Instrument.valueOf(current),store,foreground)
                 }
             }
@@ -146,7 +143,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
             }
             Row(horizontalArrangement=Arrangement.spacedBy(12.dp),modifier=Modifier.fillMaxWidth()){
                 SecondaryTile("Laboratory","Your local observations",Modifier.weight(1f)){open("Laboratory")}
-                SecondaryTile("Settings","Privacy, motion, engine",Modifier.weight(1f)){open("Settings")}
+                SecondaryTile("Settings","Privacy and engine",Modifier.weight(1f)){open("Settings")}
             }
             Text("Offline · On-device storage · No account",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.Center)
         }
@@ -192,17 +189,8 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
         content()
     }
 }
-@Composable private fun SettingsContent(inAppReduce:Boolean,onReduceChange:(Boolean)->Unit){
+@Composable private fun SettingsContent(){
     val colors=LocalBrandColors.current
-    GlassPanel(Modifier.fillMaxWidth()){
-        Row(Modifier.fillMaxWidth().toggleable(value=inAppReduce,role=Role.Switch,onValueChange=onReduceChange).heightIn(min=48.dp).padding(16.dp),verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f)){
-                Text("Reduce motion in MicroAstra",style=MaterialTheme.typography.titleMedium,color=colors.text)
-                Text("Removes the launch animation, depth field and transitions. The system “Remove animations” setting is always respected.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
-            }
-            Switch(checked=inAppReduce,onCheckedChange=null)
-        }
-    }
     Text("Privacy: observations are stored in this app only. No account, upload or analytics.")
     Text("Camera capture validation: "+if(BuildConfig.CAPTURE_VALIDATION_ENABLED) "enabled for authorised testing" else "restricted")
     Text("Engine interface: "+(EngineBridge.version()?.toString()?:"unavailable"))

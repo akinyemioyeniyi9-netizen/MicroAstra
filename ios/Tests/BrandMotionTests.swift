@@ -2,12 +2,11 @@ import XCTest
 import MicroAstraFoundation
 
 final class BrandMotionTests: XCTestCase {
-    func testSystemReduceMotionAlwaysWins() {
-        XCTAssertTrue(MotionPolicy.reduced(system: true, inApp: false))
-        XCTAssertTrue(MotionPolicy.reduced(system: false, inApp: true))
-        XCTAssertFalse(MotionPolicy.reduced(system: false, inApp: false))
-        XCTAssertEqual(MotionPolicy.transitionSeconds(system: true, inApp: false), 0)
-        XCTAssertEqual(MotionPolicy.transitionSeconds(system: false, inApp: false), 0.42, accuracy: 1e-9)
+    func testSystemReduceMotionIsFollowed() {
+        XCTAssertTrue(MotionPolicy.reduced(system: true))
+        XCTAssertFalse(MotionPolicy.reduced(system: false))
+        XCTAssertEqual(MotionPolicy.transitionSeconds(system: true), 0)
+        XCTAssertEqual(MotionPolicy.transitionSeconds(system: false), 0.42, accuracy: 1e-9)
     }
 
     func testLaunchStartsEmptyAndEndsComplete() {

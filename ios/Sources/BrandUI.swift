@@ -36,7 +36,7 @@ struct BrandColors {
 
 private struct BrandReduceMotionKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
-    /// True when decorative motion must be removed (system Reduce Motion or the in-app switch).
+    /// True when decorative motion must be removed (system Reduce Motion).
     var brandReduceMotion: Bool {
         get { self[BrandReduceMotionKey.self] }
         set { self[BrandReduceMotionKey.self] = newValue }
@@ -326,19 +326,19 @@ struct OpticalSweep: View {
 // MARK: - Instrument glyphs (decorative; not depictions of real observations)
 
 func drawMicroscopeGlyph(_ ctx: inout GraphicsContext, size: CGSize, color: Color, accent: Color, phase: Double) {
-    let c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2
+    let c = CGPoint(x: size.width / 2, y: size.height / 2), r = Double(min(size.width, size.height)) / 2
     func circle(_ radius: Double, at p: CGPoint) -> Path { Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius, width: 2 * radius, height: 2 * radius)) }
     ctx.stroke(circle(r * 0.86, at: c), with: .color(color.opacity(0.9)), lineWidth: r * 0.08)
     ctx.stroke(circle(r * 0.58, at: c), with: .color(color.opacity(0.35)), lineWidth: r * 0.04)
     for i in 0..<5 {
         let a = (Double(i) * 72 + phase * 360) * .pi / 180
-        let rr = r * (0.22 + 0.07 * Double(i % 3))
+        let rr: Double = r * (0.22 + 0.07 * Double(i % 3))
         ctx.fill(circle(r * (0.07 + 0.02 * Double(i % 2)), at: CGPoint(x: c.x + rr * cos(a), y: c.y + rr * sin(a))), with: .color(accent.opacity(0.55 + 0.09 * Double(i))))
     }
 }
 
 func drawTelescopeGlyph(_ ctx: inout GraphicsContext, size: CGSize, color: Color, accent: Color, phase: Double) {
-    let c = CGPoint(x: size.width / 2, y: size.height / 2), r = min(size.width, size.height) / 2
+    let c = CGPoint(x: size.width / 2, y: size.height / 2), r = Double(min(size.width, size.height)) / 2
     ctx.stroke(Path(ellipseIn: CGRect(x: c.x - r * 0.86, y: c.y - r * 0.86, width: r * 1.72, height: r * 1.72)), with: .color(color.opacity(0.9)), lineWidth: r * 0.08)
     var orbit = Path()
     let start = 200 + phase * 360
@@ -347,7 +347,7 @@ func drawTelescopeGlyph(_ ctx: inout GraphicsContext, size: CGSize, color: Color
     var star = Path()
     for i in 0..<8 {
         let a = (-90 + Double(i) * 45) * .pi / 180
-        let rr = i % 2 == 0 ? r * 0.36 : r * 0.07
+        let rr: Double = i % 2 == 0 ? r * 0.36 : r * 0.07
         let p = CGPoint(x: c.x + rr * cos(a), y: c.y + rr * sin(a))
         if i == 0 { star.move(to: p) } else { star.addLine(to: p) }
     }

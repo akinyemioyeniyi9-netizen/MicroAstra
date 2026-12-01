@@ -49,14 +49,14 @@ object BrandMotion {
     const val PRESS_SCALE = 0.97f
 }
 
-/** Decides whether decorative motion runs. System preference always wins; the in-app switch can only reduce. */
+/** Decides whether decorative motion runs, following the system "Remove animations" (animator scale 0) setting. */
 object MotionPolicy {
-    fun reduced(systemAnimatorScale: Float, inAppReduce: Boolean): Boolean =
-        inAppReduce || !systemAnimatorScale.isFinite() || systemAnimatorScale <= 0f
+    fun reduced(systemAnimatorScale: Float): Boolean =
+        !systemAnimatorScale.isFinite() || systemAnimatorScale <= 0f
 
     /** Screen transition length scaled by the system animator setting; 0 when motion is reduced. */
-    fun transitionMs(systemAnimatorScale: Float, inAppReduce: Boolean): Int =
-        if (reduced(systemAnimatorScale, inAppReduce)) 0
+    fun transitionMs(systemAnimatorScale: Float): Int =
+        if (reduced(systemAnimatorScale)) 0
         else (BrandMotion.SCREEN_TRANSITION_MS * systemAnimatorScale.coerceIn(0.5f, 2f)).toInt()
 }
 
