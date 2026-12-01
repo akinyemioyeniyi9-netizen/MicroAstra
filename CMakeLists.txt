@@ -43,3 +43,10 @@ if(BUILD_TESTING AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
   target_compile_features(selective_evaluation PRIVATE cxx_std_20)
   add_test(NAME selective_evaluation_controls COMMAND selective_evaluation)
 endif()
+
+# B14 host-only conformance regression; does not grant physical acceptance.
+if(BUILD_TESTING AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
+  add_executable(portable_conformance core/tests/portable_conformance.cpp)
+  target_link_libraries(portable_conformance PRIVATE microastra_core)
+  add_test(NAME portable_conformance_controls COMMAND portable_conformance)
+endif()

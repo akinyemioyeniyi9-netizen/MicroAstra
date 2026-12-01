@@ -1,0 +1,440 @@
+{
+  "schema_version": 1,
+  "scope": "Unmeasured baseline; no physical-device acceptance or feature activation.",
+  "platforms": [
+    {
+      "platform": "Android",
+      "minimum_os": "API 26 (build configuration only)",
+      "device_model": null,
+      "os_version": null,
+      "installation": "NOT_TESTED",
+      "physical_access": "UNCONFIRMED",
+      "capability_inventory": "NOT_TESTED"
+    },
+    {
+      "platform": "iOS",
+      "minimum_os": "iOS 16 (build configuration only)",
+      "device_model": null,
+      "os_version": null,
+      "installation": "NOT_TESTED",
+      "physical_access": "UNCONFIRMED",
+      "capability_inventory": "NOT_TESTED"
+    }
+  ],
+  "results": [
+    {
+      "platform": "Android",
+      "target_id": "T01",
+      "target": "Fibres",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "Android",
+      "target_id": "T02",
+      "target": "Small insects",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "Android",
+      "target_id": "T03",
+      "target": "Leaf surface structures",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "Android",
+      "target_id": "T04",
+      "target": "Individual biological cells",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "Android",
+      "target_id": "T05",
+      "target": "Bacteria",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "Android",
+      "target_id": "T06",
+      "target": "Distant buildings",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "Android",
+      "target_id": "T07",
+      "target": "Moon",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "Android",
+      "target_id": "T08",
+      "target": "Star fields",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "Android",
+      "target_id": "T09",
+      "target": "Saturn rings",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "Android",
+      "target_id": "T10",
+      "target": "Detailed distant galaxies",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T01",
+      "target": "Fibres",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T02",
+      "target": "Small insects",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T03",
+      "target": "Leaf surface structures",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T04",
+      "target": "Individual biological cells",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T05",
+      "target": "Bacteria",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T06",
+      "target": "Distant buildings",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T07",
+      "target": "Moon",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T08",
+      "target": "Star fields",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T09",
+      "target": "Saturn rings",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    },
+    {
+      "platform": "iOS",
+      "target_id": "T10",
+      "target": "Detailed distant galaxies",
+      "status": "NOT_TESTED",
+      "device_model": null,
+      "threshold_ref": null,
+      "reference_ref": null,
+      "baseline_ref": null,
+      "evidence_ref": null,
+      "measured_result": null,
+      "negative_findings": null,
+      "restriction": "No physical performance or scientific claim authorised."
+    }
+  ],
+  "physical_checks": [
+    {
+      "platform": "Android",
+      "check": "Installation and native lifecycle",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "Installation and native lifecycle",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "Permissions and non-solar safety",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "Permissions and non-solar safety",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "Optical resolution and calibration",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "Optical resolution and calibration",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "Measurement accuracy and uncertainty",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "Measurement accuracy and uncertainty",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "Matched native and third-party baselines",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "Matched native and third-party baselines",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "CPU and GPU conformance",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "CPU and GPU conformance",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "AI runtime and offline inference",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "AI runtime and offline inference",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "Latency memory energy and thermal",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "Latency memory energy and thermal",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "Accessibility and icon masks",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "Accessibility and icon masks",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "Privacy storage backup and deletion",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "Privacy storage backup and deletion",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "Android",
+      "check": "Security and dependency obligations",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    },
+    {
+      "platform": "iOS",
+      "check": "Security and dependency obligations",
+      "status": "NOT_TESTED",
+      "evidence_ref": null
+    }
+  ]
+}

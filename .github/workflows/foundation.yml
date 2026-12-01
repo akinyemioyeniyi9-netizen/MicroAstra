@@ -18,6 +18,9 @@ jobs:
       - run: ./build/reference_comparison_benchmark
       - run: ./build/observability_reference
       - run: ./build/selective_evaluation
+      - run: ./build/portable_conformance
+      - run: python3 validation/b14/check_pending_baseline.py
+      - run: python3 -m unittest discover -s validation/b14 -p 'test_*.py'
   swift-bridge:
     runs-on: macos-15
     timeout-minutes: 15
