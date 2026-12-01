@@ -15,6 +15,7 @@ jobs:
       - run: cmake --build build --parallel 2
       - run: ctest --test-dir build --output-on-failure
       - run: ./build/foundation_benchmark
+      - run: ./build/reference_comparison_benchmark
   swift-bridge:
     runs-on: macos-15
     timeout-minutes: 15
