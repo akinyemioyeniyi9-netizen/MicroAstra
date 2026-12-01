@@ -37,6 +37,21 @@ class ObservationStore(private val root: File) {
             Observation(m.groupValues[3], Instrument.valueOf(m.groupValues[1]), date, f)
         }.sortedByDescending { it.createdMillis }
     }
+    // Read-only current-byte fingerprint, not a capture-time hash or authenticity claim.
+    @Synchronized fun inspectIntegrity(id:String,instrument:Instrument):IntegritySnapshot {
+        val item=list().singleOrNull{it.id==id&&it.instrument==instrument} ?: error("Observation unavailable")
+        val initialLength=item.file.length()
+        require(initialLength in 1..ScientificIntegrity.MAX_INSPECTION_BYTES)
+        val initialModified=item.file.lastModified()
+        val result=item.file.inputStream().use{input->
+            OriginalFrameRecord.copyOriginal(input,object:java.io.OutputStream(){
+                override fun write(b:Int){}
+                override fun write(b:ByteArray,off:Int,len:Int){}
+            },ScientificIntegrity.MAX_INSPECTION_BYTES)
+        }
+        check(result.length==initialLength&&item.file.length()==initialLength&&item.file.lastModified()==initialModified)
+        return IntegritySnapshot(result.length,result.sha256,item.createdMillis,item.instrument)
+    }
     @Synchronized fun delete(id: String): Boolean {
         val item = list().singleOrNull { it.id == id } ?: return false
         return item.file.delete()

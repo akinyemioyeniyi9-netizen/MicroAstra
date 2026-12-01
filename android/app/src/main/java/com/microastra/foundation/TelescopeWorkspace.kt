@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
         OutlinedButton(onClick={display=display.pan(0f,-0.125f)},enabled=display.y>-TelescopeDisplay.limit(display.zoom),modifier=Modifier.heightIn(min=48.dp)){Text("Down")}
     }
     OutlinedButton(onClick={display=TelescopeDisplay()},modifier=Modifier.heightIn(min=48.dp)){Text("Reset display")}
+    ScientificIntegrityPanel(store,current)
     Text("Display changes are temporary; no original files are modified. Digital zoom cannot establish additional optical detail.")
     Text("For future terrestrial tests: use a stationary distant object in diffuse daylight, keep away from the Sun, respect privacy and use a stable support if already available. No stabilisation performance is established.")
     Row(verticalAlignment=Alignment.CenterVertically){

@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
         OutlinedButton(onClick={settings=settings.contrastBy(0.125f)},enabled=settings.contrast<1.25f,modifier=Modifier.heightIn(min=48.dp)){Text("Contrast +")}
     }
     OutlinedButton(onClick={settings=MicroscopeDisplay()},modifier=Modifier.heightIn(min=48.dp)){Text("Reset display")}
+    ScientificIntegrityPanel(store,current)
     Text("Display changes are temporary. Original files are not modified or exported.")
     AdvancedMicroscopyPanel(current?.id,bitmap!=null)
     Text("Live coarse/fine focus, illumination, capture and video recording are restricted pending native hardware and safety validation.")
