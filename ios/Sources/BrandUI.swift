@@ -78,9 +78,9 @@ func drawFocalEye(_ ctx: inout GraphicsContext, in rect: CGRect, colors: BrandCo
     lensPath.addArc(center: pt(G.lensX - off, G.axisY), radius: r * u, startAngle: .degrees(-half), endAngle: .degrees(half), clockwise: false)
     lensPath.addArc(center: pt(G.lensX + off, G.axisY), radius: r * u, startAngle: .degrees(180 - half), endAngle: .degrees(180 + half), clockwise: false)
     lensPath.closeSubpath()
-    let open = clamp(p.lens)
-    let squash = CGAffineTransform(translationX: 0, y: lensC.y).scaledBy(x: 1, y: max(open, 0.0001)).translatedBy(x: 0, y: -lensC.y)
-    if open > 0 { ctx.fill(lensPath.applying(squash), with: .color(colors.cosmic.opacity(G.lensFill * open))) }
+    let opening = clamp(p.lens)
+    let squash = CGAffineTransform(translationX: 0, y: lensC.y).scaledBy(x: 1, y: max(opening, 0.0001)).translatedBy(x: 0, y: -lensC.y)
+    if opening > 0 { ctx.fill(lensPath.applying(squash), with: .color(colors.cosmic.opacity(G.lensFill * opening))) }
     // Rays grow from the cell to the lens, then from the lens to the focus.
     let ray = StrokeStyle(lineWidth: G.rayWidth * u, lineCap: .round)
     for o in G.rayOffsets {
@@ -88,7 +88,7 @@ func drawFocalEye(_ ctx: inout GraphicsContext, in rect: CGRect, colors: BrandCo
         if p.near > 0 { var l = Path(); l.move(to: cellC); l.addLine(to: mix(cellC, hit, clamp(p.near))); ctx.stroke(l, with: .color(colors.micro), style: ray) }
         if p.far > 0 { var l = Path(); l.move(to: hit); l.addLine(to: mix(hit, starC, clamp(p.far))); ctx.stroke(l, with: .color(colors.cosmic), style: ray) }
     }
-    if open > 0 { ctx.stroke(lensPath.applying(squash), with: .color(colors.lens.opacity(open)), style: StrokeStyle(lineWidth: G.lensWidth * u, lineJoin: .round)) }
+    if opening > 0 { ctx.stroke(lensPath.applying(squash), with: .color(colors.lens.opacity(opening)), style: StrokeStyle(lineWidth: G.lensWidth * u, lineJoin: .round)) }
     // Cell: membrane and nucleus, with a slight overshoot as it appears.
     if p.cell > 0 {
         let pop = p.cell * (p.cell < 1 ? 1 + 0.2 * sin(p.cell * .pi) : 1)
