@@ -17,6 +17,7 @@ jobs:
       - run: ./build/foundation_benchmark
       - run: ./build/reference_comparison_benchmark
       - run: ./build/observability_reference
+      - run: ./build/selective_evaluation
   swift-bridge:
     runs-on: macos-15
     timeout-minutes: 15
