@@ -5,6 +5,10 @@ on:
     branches: [main]
 permissions:
   contents: read
+# Supersede older executions for the same PR or branch, not unrelated work.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   portable-core:
     runs-on: ubuntu-latest
@@ -21,12 +25,6 @@ jobs:
       - run: ./build/portable_conformance
       - run: python3 validation/b14/check_pending_baseline.py
       - run: python3 -m unittest discover -s validation/b14 -p 'test_*.py'
-  swift-bridge:
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: swift test
   android-build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -57,11 +55,19 @@ jobs:
           "$RUNNER_TEMP/gradle-9.6.1/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:dependencies --configuration debugRuntimeClasspath
   ios-app:
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: python3 design/generate_icons.py
-      - run: xcodebuild -project ios/MicroAstra.xcodeproj -scheme MicroAstra -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ma-ios" CODE_SIGNING_ALLOWED=NO build
+        id: source
+      - name: Swift integration tests
+        run: swift test
+      - name: Generate iOS application icons
+        id: icons
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 design/generate_icons.py
+      - name: Unsigned iOS simulator application build
+        if: ${{ !cancelled() && steps.icons.outcome == 'success' }}
+        run: xcodebuild -project ios/MicroAstra.xcodeproj -scheme MicroAstra -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ma-ios" CODE_SIGNING_ALLOWED=NO build
   design-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
