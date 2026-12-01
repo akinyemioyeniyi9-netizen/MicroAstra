@@ -14,6 +14,13 @@ final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelega
     @Published private(set) var status="Camera not started."
     @Published private(set) var ready=false
     @Published private(set) var active=false
+    override init(){
+        super.init()
+        NotificationCenter.default.addObserver(self,selector:#selector(interrupted(_:)),name:AVCaptureSession.wasInterruptedNotification,object:session)
+        NotificationCenter.default.addObserver(self,selector:#selector(interrupted),name:AVCaptureSession.runtimeErrorNotification,object:session)
+    }
+    deinit{NotificationCenter.default.removeObserver(self)}
+    @objc private func interrupted(_ note:Notification){DispatchQueue.main.async{[weak self] in self?.stop();self?.status="Camera interrupted. Reopen camera when available."}}
     func requestAndStart(allowed:Bool){
         guard allowed else{status="Camera access restricted.";return}
         generation+=1;let token=generation
@@ -57,6 +64,7 @@ final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelega
         guard active,ready,pending==nil else{return}
         pending=saved;ready=false;status="Capturing standard photo…"
         let token=generation
+        guard output.availablePhotoCodecTypes.contains(.jpeg) else {pending=nil;ready=false;status="JPEG capture unsupported.";return}
         let settings=AVCapturePhotoSettings(format:[AVVideoCodecKey:AVVideoCodecType.jpeg])
         requestID=settings.uniqueID
         queue.async{[weak self] in guard let self=self else{return};self.output.capturePhoto(with:settings,delegate:self)}

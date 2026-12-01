@@ -8,6 +8,10 @@ data class Observation(val id: String, val instrument: Instrument, val createdMi
 
 // Metadata is encoded in the original's filename; one deletion removes both.
 class ObservationStore(private val root: File) {
+    init {
+        // Recover only our uncommitted files; never delete committed observations.
+        root.listFiles()?.filter { it.name.endsWith(".jpg.pending") && it.isFile && runCatching { it.canonicalFile.parentFile == root.canonicalFile }.getOrDefault(false) }?.forEach { it.delete() }
+    }
     private val namePattern = Regex("^(Microscope|Telescope)_([0-9]+)_([0-9a-f-]{36})\\.jpg$")
     @Synchronized fun save(instrument: Instrument, bytes: ByteArray, now: Long = System.currentTimeMillis()): Observation {
         require(now >= 0 && bytes.size >= 4 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() &&

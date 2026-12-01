@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
     DisposableEffect(camera){onDispose{camera.close()}}
     LaunchedEffect(foreground){if(!foreground){camera.close();ready=false;opened=false;acknowledged=false}}
     Text("Safety: never point your eyes or camera at the Sun. Solar observation is excluded. Software warnings do not provide eye or sensor protection.",style=MaterialTheme.typography.bodyLarge)
+    Text("Camera permission is needed only to preview and capture a standard photo. Originals are stored locally until you delete them.")
     Text("Display zoom and optical resolution are not assessed. No scientific measurements.")
     Row{Checkbox(checked=acknowledged,onCheckedChange={acknowledged=it;if(!it){opened=false;camera.close();ready=false}});Text("I will use this camera only for safe, non-solar observation.",modifier=Modifier.padding(top=12.dp))}
     if(!BuildConfig.CAPTURE_VALIDATION_ENABLED) Text("Live camera access is restricted pending device and governance validation.")

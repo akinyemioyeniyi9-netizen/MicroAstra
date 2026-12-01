@@ -14,9 +14,19 @@ public final class ObservationStore {
         guard now >= 0 else { throw ObservationError.invalidDate }
         guard bytes.count >= 4, bytes.prefix(2) == Data([255,216]), bytes.suffix(2) == Data([255,217]) else { throw ObservationError.invalidJPEG }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        #if os(iOS)
+        var localRoot = root
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try localRoot.setResourceValues(values)
+        #endif
         let id = UUID()
         let url = root.appendingPathComponent("\(instrument.rawValue)_\(now)_\(id.uuidString).jpg")
+        #if os(iOS)
+        try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
         try bytes.write(to: url, options: .atomic)
+        #endif
         return Observation(id: id, instrument: instrument, createdMillis: now, url: url)
     }
     public func list() throws -> [Observation] {
