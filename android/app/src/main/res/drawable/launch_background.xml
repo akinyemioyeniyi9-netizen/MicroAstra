@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Pre-Android-12 launch window: Abyss with the centred Aperture Star, matching the in-app launch sequence. -->
+<!-- Pre-Android-12 launch window: Abyss with the centred Focal Eye mark, matching the in-app launch sequence. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
   <item android:drawable="@color/brand_abyss"/>
   <item android:drawable="@drawable/launch_mark" android:gravity="center" android:width="160dp" android:height="160dp"/>
