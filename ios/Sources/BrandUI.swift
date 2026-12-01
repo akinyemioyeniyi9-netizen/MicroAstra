@@ -370,6 +370,8 @@ func drawTelescopeGlyph(_ ctx: inout GraphicsContext, size: CGSize, color: Color
 /// The static system launch screen (LaunchBackground + LaunchMark) hands over on the same Abyss background.
 /// Tap anywhere or "Skip" to continue. Never shown when motion is reduced.
 struct LaunchSequenceView: View {
+    /// Debug evidence only: render the sequence held at this time instead of playing it.
+    var frozenMs: Double? = nil
     var onFinished: () -> Void
     @State var start = Date()
     @State var finished = false
@@ -377,7 +379,7 @@ struct LaunchSequenceView: View {
 
     var body: some View {
         TimelineView(.animation) { timeline in
-            let elapsed = timeline.date.timeIntervalSince(start) * 1000
+            let elapsed = frozenMs ?? timeline.date.timeIntervalSince(start) * 1000
             let f = LaunchTimeline.frame(elapsedMs: elapsed)
             ZStack {
                 colors.background.ignoresSafeArea()
@@ -410,6 +412,7 @@ struct LaunchSequenceView: View {
         .accessibilityLabel("MicroAstra. One lens, two worlds.")
         .onAppear { start = Date() }
         .task {
+            guard frozenMs == nil else { return }
             try? await Task.sleep(nanoseconds: UInt64(BrandMotion.launchTotalMs * 1_000_000))
             finish()
         }

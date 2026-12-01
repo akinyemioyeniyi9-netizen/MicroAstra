@@ -45,34 +45,37 @@ jobs:
           xcrun simctl ui "$UDID" appearance dark
           # Warm-up launch so the timed launch-sequence frames are not dominated by first-launch cost.
           xcrun simctl launch "$UDID" $id; sleep 6; xcrun simctl terminate "$UDID" $id
-          xcrun simctl launch "$UDID" $id
-          sleep 0.5; shot 01-launch-aperture
-          sleep 0.6; shot 02-launch-star
-          sleep 0.7; shot 03-launch-wordmark
-          sleep 4;   shot 04-home-dark
+          # Simulator screenshots take seconds on this runner, too slow for a 2.2 s animation, so the real launch
+          # view is rendered held at fixed times (debug-only argument) for three frames.
+          for ms in 600 1300 2100; do
+            xcrun simctl launch "$UDID" $id -microastra.launchFrameMs $ms; sleep 5; shot "01-launch-${ms}ms"; xcrun simctl terminate "$UDID" $id
+          done
+          xcrun simctl launch "$UDID" $id; sleep 8; shot 04-home-dark
           xcrun simctl terminate "$UDID" $id
           for r in Microscope Telescope Laboratory Settings; do
-            xcrun simctl launch "$UDID" $id -microastra.previewRoute "$r"; sleep 4
+            xcrun simctl launch "$UDID" $id -microastra.previewRoute "$r"; sleep 7
             shot "05-$(echo $r | tr A-Z a-z)-dark"; xcrun simctl terminate "$UDID" $id
           done
           xcrun simctl ui "$UDID" appearance light
-          xcrun simctl launch "$UDID" $id -microastra.skipLaunch; sleep 4; shot 06-home-light; xcrun simctl terminate "$UDID" $id
+          xcrun simctl launch "$UDID" $id -microastra.skipLaunch; sleep 7; shot 06-home-light; xcrun simctl terminate "$UDID" $id
           for r in Microscope Telescope Laboratory Settings; do
-            xcrun simctl launch "$UDID" $id -microastra.previewRoute "$r"; sleep 4
+            xcrun simctl launch "$UDID" $id -microastra.previewRoute "$r"; sleep 7
             shot "07-$(echo $r | tr A-Z a-z)-light"; xcrun simctl terminate "$UDID" $id
           done
           # Live appearance change: open in light, switch the system to dark while the screen is showing.
-          xcrun simctl launch "$UDID" $id -microastra.previewRoute Telescope; sleep 4
+          xcrun simctl launch "$UDID" $id -microastra.previewRoute Telescope; sleep 7
           xcrun simctl ui "$UDID" appearance dark; sleep 2; shot 09-live-switch-to-dark-telescope
           xcrun simctl terminate "$UDID" $id
           # Largest accessibility text size (Dynamic Type), both themes.
           xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
-          xcrun simctl launch "$UDID" $id -microastra.skipLaunch; sleep 4; shot 10-home-largest-text-dark; xcrun simctl terminate "$UDID" $id
-          xcrun simctl launch "$UDID" $id -microastra.previewRoute Microscope; sleep 4; shot 10-microscope-largest-text-dark; xcrun simctl terminate "$UDID" $id
+          xcrun simctl launch "$UDID" $id -microastra.skipLaunch; sleep 7; shot 10-home-largest-text-dark; xcrun simctl terminate "$UDID" $id
+          xcrun simctl launch "$UDID" $id -microastra.previewRoute Microscope; sleep 7; shot 10-microscope-largest-text-dark; xcrun simctl terminate "$UDID" $id
           xcrun simctl ui "$UDID" appearance light
-          xcrun simctl launch "$UDID" $id -microastra.previewRoute Settings; sleep 4; shot 10-settings-largest-text-light; xcrun simctl terminate "$UDID" $id
+          xcrun simctl launch "$UDID" $id -microastra.previewRoute Settings; sleep 7; shot 10-settings-largest-text-light; xcrun simctl terminate "$UDID" $id
           xcrun simctl ui "$UDID" content_size large
           ls -la "$out"
+          # Any crash during the run is reported here (none expected).
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i microastra && head -c 6000 ~/Library/Logs/DiagnosticReports/MicroAstra*.ips || echo "No MicroAstra crash reports."
       - name: Print screenshots into the log
         # Downscaled JPEG copies, base64-encoded between markers, so reviewers whose network blocks artifact
         # downloads can still recover the exact runtime screenshots from the job log.

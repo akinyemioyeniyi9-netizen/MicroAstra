@@ -13,19 +13,23 @@ public struct FoundationView: View {
     @State private var path: [HomeRoute] = []
     private let store: ObservationStore
     private let skipLaunchForPreview: Bool
+    private let launchFrameMs: Double?
     public init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         store = ObservationStore(root: base.appendingPathComponent("MicroAstraObservations",isDirectory:true))
         var route: HomeRoute?
         var skip = false
+        var frame: Double?
         #if DEBUG
         // Debug-only hooks so CI can capture each screen for visual evidence; compiled out of release builds.
         let args = ProcessInfo.processInfo.arguments
         if let i = args.firstIndex(of: "-microastra.previewRoute"), i + 1 < args.count { route = HomeRoute(rawValue: args[i + 1]) }
         skip = args.contains("-microastra.skipLaunch") || route != nil
+        if let i = args.firstIndex(of: "-microastra.launchFrameMs"), i + 1 < args.count { frame = Double(args[i + 1]) }
         #endif
         _path = State(initialValue: route.map { [$0] } ?? [])
         skipLaunchForPreview = skip
+        launchFrameMs = frame
     }
     private var reduced: Bool { MotionPolicy.reduced(system: systemReduceMotion) }
     public var body: some View {
@@ -43,7 +47,9 @@ public struct FoundationView: View {
                     }
             }
             .tint(colors.micro)
-            if !(launched || reduced || skipLaunchForPreview) {
+            if let launchFrameMs {
+                LaunchSequenceView(frozenMs: launchFrameMs) {}.zIndex(1)
+            } else if !(launched || reduced || skipLaunchForPreview) {
                 LaunchSequenceView { withAnimation(.easeOut(duration: 0.5)) { launched = true } }
                     .transition(.opacity)
                     .zIndex(1)
@@ -246,15 +252,20 @@ private struct SettingsRow<Trailing: View>: View {
     let detail: String
     @ViewBuilder var trailing: Trailing
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
         let colors = BrandColors.resolve(scheme)
-        HStack(alignment: .center, spacing: 12) {
-            Image(systemName: icon).font(.body.weight(.semibold)).foregroundColor(colors.micro).frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundColor(colors.text)
-                Text(detail).font(.caption).foregroundColor(colors.secondaryText).fixedSize(horizontal: false, vertical: true)
+        // At accessibility text sizes the status moves under the text so words are not squeezed.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: icon).font(.body.weight(.semibold)).foregroundColor(colors.micro).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundColor(colors.text)
+                    Text(detail).font(.caption).foregroundColor(colors.secondaryText).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 8)
             trailing
         }
         .padding(14)

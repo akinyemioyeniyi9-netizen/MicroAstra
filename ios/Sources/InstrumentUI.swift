@@ -60,8 +60,10 @@ struct StatusChip: View {
         HStack(spacing: 5) {
             if let systemImage { Image(systemName: systemImage).font(.caption2.weight(.bold)) }
             else { Circle().fill(tint).frame(width: 6, height: 6) }
-            Text(text).font(.caption2.weight(.semibold)).kerning(0.6).textCase(.uppercase)
+            Text(text).font(.caption2.weight(.semibold)).kerning(0.6).textCase(.uppercase).lineLimit(1)
         }
+        // Chips are short status labels: they grow with text size up to a cap so they never break mid-word.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundColor(tone == .neutral || tone == .restricted ? colors.text.opacity(0.85) : tint)
         .padding(.horizontal, 9).padding(.vertical, 5)
         .background(Capsule().fill(tint.opacity(colors.dark ? 0.16 : 0.12)))
@@ -349,6 +351,8 @@ struct ObservationViewport<Content: View>: View {
                     }
                 }
                 .padding(12)
+                // Overlay labels must not cover the observation at the largest text sizes.
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             }
             .clipShape(shape)
             .overlay(shape.strokeBorder(LinearGradient(colors: [accent.opacity(0.65), colors.hairline.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
@@ -455,13 +459,13 @@ struct MicroscopePracticeTarget: View {
                 ctx.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)), with: .color(tone(0.2)), lineWidth: s * 0.01)
             }
             // Finer bar triplets in a band above (vertical) and below (horizontal), clear of the rings and inside the field stop.
-            let widths: [Double] = (0..<4).map { s * 0.026 / pow(1.35, Double($0)) }
+            let widths: [Double] = (0..<4).map { s * 0.024 / pow(1.35, Double($0)) }
             let band = widths.reduce(0) { $0 + $1 * 7 } - widths[3] * 2
             var x = cx - band / 2
             for w in widths {
                 for b in 0..<3 {
                     ctx.fill(Path(CGRect(x: x + Double(b) * 2 * w, y: cy - s * 0.31 - w * 3, width: w, height: w * 3)), with: .color(tone(0.08)))
-                    ctx.fill(Path(CGRect(x: x, y: cy + s * 0.31 + Double(b) * 2 * w, width: w * 5, height: w)), with: .color(tone(0.08)))
+                    ctx.fill(Path(CGRect(x: x, y: cy + s * 0.29 + Double(b) * 2 * w, width: w * 5, height: w)), with: .color(tone(0.08)))
                 }
                 x += w * 7
             }
