@@ -98,10 +98,12 @@ fun InstrumentStudio(instrument: Instrument, store: ObservationStore, foreground
     val zoom = if (micro) microDisplay.zoom else teleDisplay.zoom
     val viewerHeight = run {
         val cfg = LocalConfiguration.current
-        maxOf(300f, minOf(cfg.screenHeightDp * .56f, cfg.screenWidthDp * 1.25f)).dp
+        maxOf(280f, minOf(cfg.screenHeightDp * .48f, cfg.screenWidthDp * 1.2f)).dp
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Solar safety stays above the fold, before anything can be used.
+        SafetyBanner()
         // Viewer
         val badge = if (live) "Live camera" else if (selected == null) "Synthetic practice target" else "Local original · display only"
         val description = if (live) "Live standard camera preview" else if (selected == null) {
@@ -227,8 +229,6 @@ fun InstrumentStudio(instrument: Instrument, store: ObservationStore, foreground
                 Text("Camera permission is used only to preview and capture a standard photo. Originals stay on this device until you delete them.", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
             }
         }
-
-        SafetyBanner()
 
         // Details (progressive disclosure)
         DetailCard("Scientific integrity", Glyph.LOCK, if (selected == null) "Practice target · not an observation" else "Local original · provenance unverified") {

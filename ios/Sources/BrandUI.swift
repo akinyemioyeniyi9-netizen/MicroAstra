@@ -179,7 +179,7 @@ struct DepthField: View {
 
     var body: some View {
         let colors = forceDark ? BrandColors.darkSet : BrandColors.resolve(scheme)
-        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduced)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced)) { timeline in
             let t = loopPhase(timeline.date, period: 60, reduced: reduced, frozen: 0.35)
             Canvas { ctx, size in
                 let cx = size.width / 2, cy = size.height * 0.38

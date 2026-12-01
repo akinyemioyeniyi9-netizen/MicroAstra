@@ -239,21 +239,21 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     val colors=LocalBrandColors.current
     SettingsGroup("Privacy"){
         SettingsRow(Glyph.LOCK,"Stays on this device","No account, upload or analytics.")
-        SettingsRow(Glyph.GRID,"Camera",if(BuildConfig.CAPTURE_VALIDATION_ENABLED)"Capture validation enabled for authorised testing." else "Restricted pending device and governance validation."){
+        SettingsRow(Glyph.CAMERA,"Camera",if(BuildConfig.CAPTURE_VALIDATION_ENABLED)"Capture validation enabled for authorised testing." else "Restricted pending device and governance validation."){
             if(BuildConfig.CAPTURE_VALIDATION_ENABLED)StatusChip("Enabled",ChipTone.MICRO) else StatusChip("Restricted",ChipTone.RESTRICTED,Glyph.LOCK)
         }
     }
     SettingsGroup("Processing"){
-        SettingsRow(Glyph.GEAR,"Engine interface","Shared C++ engine on this device."){
+        SettingsRow(Glyph.CHIP,"Engine interface","Shared C++ engine on this device."){
             Text(EngineBridge.version()?.let{"v$it"}?:"unavailable",fontFamily=FontFamily.Monospace,fontSize=13.sp,color=colors.secondaryText)
         }
-        SettingsRow(Glyph.GEAR,"RAW, GPU and scientific processing","Not enabled."){StatusChip("Off",ChipTone.RESTRICTED)}
-        SettingsRow(Glyph.GEAR,"Scientific AI","Unavailable. No model or runtime approved; recognition and AI confidence are not validated. No AI-generated observations."){StatusChip("Off",ChipTone.RESTRICTED)}
+        SettingsRow(Glyph.CHIP,"RAW, GPU and scientific processing","Not enabled."){StatusChip("Off",ChipTone.RESTRICTED)}
+        SettingsRow(Glyph.SPARK,"Scientific AI","Unavailable. No model or runtime approved; recognition and AI confidence are not validated. No AI-generated observations."){StatusChip("Off",ChipTone.RESTRICTED)}
     }
     DetailCard("Capture planning",Glyph.GEAR,"Read-only lens, focus and exposure inventory"){AdvancedControlsView()}
     SettingsGroup("Accessibility"){
-        SettingsRow(Glyph.ARROW_OUT,"Appearance and text","Follows your system appearance, text size and screen reader.")
-        SettingsRow(Glyph.ARROW_OUT,"Motion","Follows the system Remove animations setting.")
+        SettingsRow(Glyph.TEXT_SIZE,"Appearance and text","Follows your system appearance, text size and screen reader.")
+        SettingsRow(Glyph.MOTION,"Motion","Follows the system Remove animations setting.")
     }
     Text("Visual effects are decorative brand graphics. They are not observations, reference images or scientific results.",color=colors.secondaryText,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(horizontal=4.dp))
 }

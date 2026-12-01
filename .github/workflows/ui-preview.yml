@@ -42,36 +42,43 @@ jobs:
           xcrun simctl install "$UDID" "$app"
           xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
           shot() { xcrun simctl io "$UDID" screenshot "$out/$1.png"; }
+          data="$(xcrun simctl get_app_container "$UDID" $id data)"
+          marker="$data/tmp/microastra-preview-ready"
+          # Launch with debug arguments, wait until the app has rendered its first real frame (it writes a marker),
+          # let it settle, then capture. Retries once if the app never reports ready.
+          cap() {
+            name="$1"; shift
+            for attempt in 1 2; do
+              rm -f "$marker"
+              xcrun simctl launch "$UDID" $id "$@" > /dev/null
+              for i in $(seq 1 60); do [ -f "$marker" ] && break; sleep 0.5; done
+              if [ -f "$marker" ]; then sleep 3; shot "$name"; xcrun simctl terminate "$UDID" $id; return 0; fi
+              echo "::warning::$name not ready on attempt $attempt"; xcrun simctl terminate "$UDID" $id || true; sleep 3
+            done
+            echo "::error::$name never became ready"; return 1
+          }
           xcrun simctl ui "$UDID" appearance dark
-          # Warm-up launch so the timed launch-sequence frames are not dominated by first-launch cost.
-          xcrun simctl launch "$UDID" $id; sleep 6; xcrun simctl terminate "$UDID" $id
-          # Simulator screenshots take seconds on this runner, too slow for a 2.2 s animation, so the real launch
-          # view is rendered held at fixed times (debug-only argument) for three frames.
-          for ms in 600 1300 2100; do
-            xcrun simctl launch "$UDID" $id -microastra.launchFrameMs $ms; sleep 5; shot "01-launch-${ms}ms"; xcrun simctl terminate "$UDID" $id
-          done
-          xcrun simctl launch "$UDID" $id; sleep 8; shot 04-home-dark
-          xcrun simctl terminate "$UDID" $id
-          for r in Microscope Telescope Laboratory Settings; do
-            xcrun simctl launch "$UDID" $id -microastra.previewRoute "$r"; sleep 7
-            shot "05-$(echo $r | tr A-Z a-z)-dark"; xcrun simctl terminate "$UDID" $id
-          done
+          # Warm-up launch so first-launch cost does not affect the captures.
+          xcrun simctl launch "$UDID" $id; sleep 8; xcrun simctl terminate "$UDID" $id
+          # Simulator screenshots take seconds, too slow for the 2.2 s animation, so the real launch view is rendered
+          # held at fixed times (debug-only argument).
+          for ms in 600 1300 2100; do cap "01-launch-${ms}ms" -microastra.launchFrameMs $ms; done
+          cap 04-home-dark -microastra.skipLaunch
+          for r in Microscope Telescope Laboratory Settings; do cap "05-$(echo $r | tr A-Z a-z)-dark" -microastra.previewRoute "$r"; done
           xcrun simctl ui "$UDID" appearance light
-          xcrun simctl launch "$UDID" $id -microastra.skipLaunch; sleep 7; shot 06-home-light; xcrun simctl terminate "$UDID" $id
-          for r in Microscope Telescope Laboratory Settings; do
-            xcrun simctl launch "$UDID" $id -microastra.previewRoute "$r"; sleep 7
-            shot "07-$(echo $r | tr A-Z a-z)-light"; xcrun simctl terminate "$UDID" $id
-          done
+          cap 06-home-light -microastra.skipLaunch
+          for r in Microscope Telescope Laboratory Settings; do cap "07-$(echo $r | tr A-Z a-z)-light" -microastra.previewRoute "$r"; done
           # Live appearance change: open in light, switch the system to dark while the screen is showing.
-          xcrun simctl launch "$UDID" $id -microastra.previewRoute Telescope; sleep 7
-          xcrun simctl ui "$UDID" appearance dark; sleep 2; shot 09-live-switch-to-dark-telescope
+          rm -f "$marker"; xcrun simctl launch "$UDID" $id -microastra.previewRoute Telescope > /dev/null
+          for i in $(seq 1 60); do [ -f "$marker" ] && break; sleep 0.5; done; sleep 3
+          xcrun simctl ui "$UDID" appearance dark; sleep 3; shot 09-live-switch-to-dark-telescope
           xcrun simctl terminate "$UDID" $id
           # Largest accessibility text size (Dynamic Type), both themes.
           xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
-          xcrun simctl launch "$UDID" $id -microastra.skipLaunch; sleep 7; shot 10-home-largest-text-dark; xcrun simctl terminate "$UDID" $id
-          xcrun simctl launch "$UDID" $id -microastra.previewRoute Microscope; sleep 7; shot 10-microscope-largest-text-dark; xcrun simctl terminate "$UDID" $id
+          cap 10-home-largest-text-dark -microastra.skipLaunch
+          cap 10-microscope-largest-text-dark -microastra.previewRoute Microscope
           xcrun simctl ui "$UDID" appearance light
-          xcrun simctl launch "$UDID" $id -microastra.previewRoute Settings; sleep 7; shot 10-settings-largest-text-light; xcrun simctl terminate "$UDID" $id
+          cap 10-settings-largest-text-light -microastra.previewRoute Settings
           xcrun simctl ui "$UDID" content_size large
           ls -la "$out"
           # Any crash during the run is reported here (none expected).

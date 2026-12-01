@@ -20,9 +20,10 @@ struct InstrumentStudio: View {
     @State private var image: UIImage?
     @State private var failure = ""
     // Display (bounded by MicroscopeDisplay / TelescopeDisplay)
-    @State private var zoom = 1.0
-    @State private var contrast = 1.0
-    @State private var pan = CGSize.zero
+    // Display state lives in the unit-tested MicroscopeDisplay / TelescopeDisplay models (bounds: zoom 1-4x,
+    // contrast 75-125%, pan within (zoom-1)/2); the views only read and request changes through them.
+    @State private var microDisplay = MicroscopeDisplay.initial
+    @State private var teleDisplay = TelescopeDisplay.initial
     @State private var control = Control.zoom
     // Live camera
     @State private var acknowledged = false
@@ -34,7 +35,23 @@ struct InstrumentStudio: View {
 
     private var micro: Bool { instrument == .microscope }
 
-    private func resetDisplay() { zoom = 1; contrast = 1; pan = .zero }
+    private func resetDisplay() { microDisplay = .initial; teleDisplay = .initial }
+    private var zoom: Double { micro ? microDisplay.zoom : teleDisplay.zoom }
+    private var contrast: Double { microDisplay.contrast }
+    private var pan: CGSize { micro ? .zero : CGSize(width: teleDisplay.x, height: teleDisplay.y) }
+    private var zoomBinding: Binding<Double> {
+        Binding(get: { zoom }, set: { z in
+            if micro { microDisplay = microDisplay.zoomBy(z - microDisplay.zoom) ?? microDisplay }
+            else { teleDisplay = teleDisplay.zoomBy(z - teleDisplay.zoom) ?? teleDisplay }
+        })
+    }
+    private var contrastBinding: Binding<Double> {
+        Binding(get: { contrast }, set: { c in microDisplay = microDisplay.contrastBy(c - microDisplay.contrast) ?? microDisplay })
+    }
+    private var panBinding: Binding<CGSize> {
+        Binding(get: { pan }, set: { p in if !micro { panBy(p.width - teleDisplay.x, p.height - teleDisplay.y) } })
+    }
+    private func panBy(_ dx: Double, _ dy: Double) { teleDisplay = teleDisplay.pan(dx, dy) ?? teleDisplay }
     private func refresh() {
         selected = nil; image = nil; resetDisplay()
         do {
@@ -56,12 +73,13 @@ struct InstrumentStudio: View {
         GeometryReader { screen in
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    // Solar safety stays above the fold, before anything can be used.
+                    SafetyBanner()
                     viewer(accent: accent)
-                        .frame(height: max(300, min(screen.size.height * 0.56, screen.size.width * 1.25)))
+                        .frame(height: max(280, min(screen.size.height * 0.48, screen.size.width * 1.2)))
                     sourceStrip(colors: colors, accent: accent)
                     controlDeck(colors: colors, accent: accent)
                     liveCamera(colors: colors, accent: accent)
-                    SafetyBanner()
                     details(colors: colors)
                 }
                 .padding(.horizontal, 16)
@@ -92,7 +110,7 @@ struct InstrumentStudio: View {
             (selected == nil ? (micro ? "Synthetic resolution practice target, not a microscopic specimen" : "Synthetic star-pattern practice target, not a real distant observation")
                              : (micro ? "Local microscope original, display preview" : "Saved telescope original preview"))
         ObservationViewport(instrument: instrument, sourceBadge: badge, synthetic: selected == nil, live: live,
-                            zoom: $zoom, pan: $pan, allowPan: !micro, accessibilityText: a11y) {
+                            zoom: zoomBinding, pan: panBinding, allowPan: !micro, accessibilityText: a11y) {
             if live {
                 CameraPreview(session: camera.session)
             } else if selected == nil {
@@ -116,7 +134,7 @@ struct InstrumentStudio: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     sourceTile(title: "Practice", subtitle: "Synthetic", selected: selected == nil, accent: accent, colors: colors) {
-                        Image(systemName: micro ? "circle.grid.cross" : "sun.min").font(.title3).foregroundColor(colors.secondaryText)
+                        Image(systemName: micro ? "circle.grid.cross" : "scope").font(.title3).foregroundColor(colors.secondaryText)
                     } action: { choose(nil) }
                     .accessibilityLabel(micro ? "Use synthetic practice pattern" : "Use synthetic practice target")
                     ForEach(Array(items.enumerated()), id: \.element.id) { entry in
@@ -171,10 +189,10 @@ struct InstrumentStudio: View {
                 }
                 switch control {
                 case .zoom:
-                    InstrumentDial(title: "Display zoom", value: Binding(get: { zoom }, set: { zoom = $0; pan = clampPan(pan) }),
+                    InstrumentDial(title: "Display zoom", value: zoomBinding,
                                    range: 1...4, step: 0.25, accent: accent, format: InstrumentFormat.zoom)
                 case .contrast:
-                    InstrumentDial(title: "Display contrast", value: $contrast, range: 0.75...1.25, step: 0.125 / 2, accent: accent, format: InstrumentFormat.percent)
+                    InstrumentDial(title: "Display contrast", value: contrastBinding, range: 0.75...1.25, step: 0.125 / 2, accent: accent, format: InstrumentFormat.percent)
                 case .pan:
                     panPad(colors: colors, accent: accent)
                 }
@@ -188,26 +206,21 @@ struct InstrumentStudio: View {
         .opacity(camera.active ? 0.5 : 1)
     }
 
-    private func clampPan(_ p: CGSize) -> CGSize {
-        let b = (zoom - 1) / 2
-        return CGSize(width: min(b, max(-b, p.width)), height: min(b, max(-b, p.height)))
-    }
-
     @ViewBuilder private func panPad(colors: BrandColors, accent: Color) -> some View {
         let b = (zoom - 1) / 2
         HStack(spacing: 14) {
             Grid(horizontalSpacing: 6, verticalSpacing: 6) {
-                GridRow { Color.clear.frame(width: 44, height: 44); padButton("chevron.up", "Pan up", enabled: pan.height < b) { pan = clampPan(CGSize(width: pan.width, height: pan.height + 0.125)) }; Color.clear.frame(width: 44, height: 44) }
+                GridRow { Color.clear.frame(width: 44, height: 44); padButton("chevron.up", "Pan up", enabled: pan.height < b) { panBy(0, 0.125) }; Color.clear.frame(width: 44, height: 44) }
                 GridRow {
-                    padButton("chevron.left", "Pan left", enabled: pan.width < b) { pan = clampPan(CGSize(width: pan.width + 0.125, height: pan.height)) }
+                    padButton("chevron.left", "Pan left", enabled: pan.width < b) { panBy(0.125, 0) }
                     Circle().fill(accent.opacity(0.2)).frame(width: 12, height: 12).frame(width: 44, height: 44)
-                    padButton("chevron.right", "Pan right", enabled: pan.width > -b) { pan = clampPan(CGSize(width: pan.width - 0.125, height: pan.height)) }
+                    padButton("chevron.right", "Pan right", enabled: pan.width > -b) { panBy(-0.125, 0) }
                 }
-                GridRow { Color.clear.frame(width: 44, height: 44); padButton("chevron.down", "Pan down", enabled: pan.height > -b) { pan = clampPan(CGSize(width: pan.width, height: pan.height - 0.125)) }; Color.clear.frame(width: 44, height: 44) }
+                GridRow { Color.clear.frame(width: 44, height: 44); padButton("chevron.down", "Pan down", enabled: pan.height > -b) { panBy(0, -0.125) }; Color.clear.frame(width: 44, height: 44) }
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(zoom > 1 ? "Drag the viewer or use the pad." : "Zoom in to pan the display.").font(.footnote).foregroundColor(colors.text)
-                Text(String(format: "Offset %+.2f, %+.2f", -pan.width, pan.height)).font(.system(.caption, design: .monospaced)).foregroundColor(colors.secondaryText)
+                Text(String(format: "Offset %+.2f, %+.2f", -pan.width + 0, pan.height + 0)).font(.system(.caption, design: .monospaced)).foregroundColor(colors.secondaryText)
             }
             Spacer(minLength: 0)
         }

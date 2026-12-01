@@ -3,6 +3,7 @@ import SwiftUI
 import AVFoundation
 import UIKit
 import ImageIO
+import Combine
 
 enum HomeRoute: String, Hashable, CaseIterable { case microscope = "Microscope", telescope = "Telescope", laboratory = "Laboratory", settings = "Settings" }
 
@@ -31,7 +32,9 @@ public struct FoundationView: View {
         skipLaunchForPreview = skip
         launchFrameMs = frame
     }
-    private var reduced: Bool { MotionPolicy.reduced(system: systemReduceMotion) }
+    // Decorative motion also pauses in Low Power Mode to save battery; all ambient loops are capped at 30 fps.
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    private var reduced: Bool { MotionPolicy.reduced(system: systemReduceMotion) || lowPower }
     public var body: some View {
         let colors = BrandColors.resolve(scheme)
         ZStack {
@@ -57,7 +60,20 @@ public struct FoundationView: View {
         }
         .environment(\.brandReduceMotion, reduced)
         // Once Home has been shown, never replay the launch (e.g. when reduce motion is switched off later).
-        .onAppear { if reduced || skipLaunchForPreview { launched = true } }
+        .onAppear {
+            if reduced || skipLaunchForPreview { launched = true }
+            #if DEBUG
+            // Debug-only readiness marker so the screenshot job captures after the first real frame, not the launch screen.
+            if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-microastra.") }) {
+                DispatchQueue.main.async {
+                    try? Data("ready".utf8).write(to: FileManager.default.temporaryDirectory.appendingPathComponent("microastra-preview-ready"))
+                }
+            }
+            #endif
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
     }
 }
 
@@ -90,7 +106,7 @@ private struct HomeView: View {
                         .buttonStyle(PressScaleStyle())
                         .accessibilityLabel("Settings")
                     }
-                    TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduced)) { timeline in
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced)) { timeline in
                         // A point of light runs cell -> lens -> star every 4 s; hidden when motion is reduced.
                         let travel = reduced ? -1 : loopPhase(timeline.date, period: 4, reduced: false) * 1.5 - 0.25
                         let glow = 0.55 + 0.35 * sin(loopPhase(timeline.date, period: 5, reduced: reduced, frozen: 0.5) * 2 * .pi)

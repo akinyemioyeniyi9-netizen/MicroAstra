@@ -88,7 +88,7 @@ fun observationThumbnail(item: Observation, maxPixel: Int): Bitmap? = runCatchin
 
 // MARK: Glyphs (drawn, so no icon dependency)
 
-enum class Glyph { REFRESH, RESET, UP, DOWN, LEFT, RIGHT, LOCK, WARNING, CHEVRON_DOWN, ARROW_OUT, GEAR, GRID, BACK }
+enum class Glyph { PLUS, MINUS, CAMERA, CHIP, SPARK, TEXT_SIZE, MOTION, REFRESH, RESET, UP, DOWN, LEFT, RIGHT, LOCK, WARNING, CHEVRON_DOWN, ARROW_OUT, GEAR, GRID, BACK }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, tint: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
@@ -100,6 +100,31 @@ fun DrawScope.drawGlyph(glyph: Glyph, tint: Color) {
     val s = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
     fun chevron(a: Offset, b: Offset, c: Offset) = drawPath(Path().apply { moveTo(a.x, a.y); lineTo(b.x, b.y); lineTo(c.x, c.y) }, tint, style = s)
     when (glyph) {
+        Glyph.PLUS -> { drawLine(tint, Offset(w * .22f, w * .5f), Offset(w * .78f, w * .5f), s.width, StrokeCap.Round); drawLine(tint, Offset(w * .5f, w * .22f), Offset(w * .5f, w * .78f), s.width, StrokeCap.Round) }
+        Glyph.MINUS -> drawLine(tint, Offset(w * .22f, w * .5f), Offset(w * .78f, w * .5f), s.width, StrokeCap.Round)
+        Glyph.CAMERA -> {
+            drawRoundRect(tint, Offset(w * .1f, w * .3f), Size(w * .8f, w * .55f), androidx.compose.ui.geometry.CornerRadius(w * .1f), style = s)
+            drawLine(tint, Offset(w * .36f, w * .22f), Offset(w * .64f, w * .22f), s.width, StrokeCap.Round)
+            drawCircle(tint, w * .14f, Offset(w * .5f, w * .575f), style = s)
+        }
+        Glyph.CHIP -> {
+            drawRoundRect(tint, Offset(w * .25f, w * .25f), Size(w * .5f, w * .5f), androidx.compose.ui.geometry.CornerRadius(w * .08f), style = s)
+            for (k in 0..2) {
+                val t = w * (.35f + k * .15f)
+                drawLine(tint, Offset(t, w * .08f), Offset(t, w * .25f), s.width * .8f); drawLine(tint, Offset(t, w * .75f), Offset(t, w * .92f), s.width * .8f)
+                drawLine(tint, Offset(w * .08f, t), Offset(w * .25f, t), s.width * .8f); drawLine(tint, Offset(w * .75f, t), Offset(w * .92f, t), s.width * .8f)
+            }
+        }
+        Glyph.SPARK -> drawPath(Path().apply {
+            moveTo(w * .5f, w * .08f); quadraticBezierTo(w * .55f, w * .45f, w * .92f, w * .5f); quadraticBezierTo(w * .55f, w * .55f, w * .5f, w * .92f)
+            quadraticBezierTo(w * .45f, w * .55f, w * .08f, w * .5f); quadraticBezierTo(w * .45f, w * .45f, w * .5f, w * .08f); close()
+        }, tint)
+        Glyph.TEXT_SIZE -> {
+            drawPath(Path().apply { moveTo(w * .08f, w * .85f); lineTo(w * .32f, w * .2f); lineTo(w * .56f, w * .85f) }, tint, style = s)
+            drawLine(tint, Offset(w * .17f, w * .6f), Offset(w * .47f, w * .6f), s.width)
+            drawPath(Path().apply { moveTo(w * .6f, w * .85f); lineTo(w * .76f, w * .45f); lineTo(w * .92f, w * .85f) }, tint, style = s)
+        }
+        Glyph.MOTION -> for (k in 0..2) drawArc(tint, -60f, 120f, false, Offset(w * (.05f + k * .14f), w * (.2f + k * .0f)), Size(w * .6f, w * .6f), style = s)
         Glyph.UP -> chevron(Offset(w * .2f, w * .65f), Offset(w * .5f, w * .35f), Offset(w * .8f, w * .65f))
         Glyph.DOWN, Glyph.CHEVRON_DOWN -> chevron(Offset(w * .2f, w * .38f), Offset(w * .5f, w * .68f), Offset(w * .8f, w * .38f))
         Glyph.LEFT, Glyph.BACK -> chevron(Offset(w * .62f, w * .2f), Offset(w * .32f, w * .5f), Offset(w * .62f, w * .8f))
@@ -266,8 +291,10 @@ fun InstrumentDial(title: String, value: Float, range: ClosedFloatingPointRange<
         }
         var drag by remember { mutableFloatStateOf(0f) }
         var lastStep by remember { mutableIntStateOf(0) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RoundIconButton(Glyph.MINUS, "Decrease ${title.lowercase()}", value > range.start) { onChange(snap(value - step)) }
         Canvas(
-            Modifier.fillMaxWidth().height(34.dp)
+            Modifier.weight(1f).height(34.dp)
                 .pointerInput(range, step) {
                     detectHorizontalDragGestures(
                         onDragStart = { drag = 0f; lastStep = (current / step).roundToInt() },
@@ -295,6 +322,8 @@ fun InstrumentDial(title: String, value: Float, range: ClosedFloatingPointRange<
             }
             drawLine(accent, Offset(mid, 0f), Offset(mid, size.height), 2.5.dp.toPx(), StrokeCap.Round)
             drawCircle(accent, 4.dp.toPx(), Offset(mid, 2.dp.toPx()))
+        }
+        RoundIconButton(Glyph.PLUS, "Increase ${title.lowercase()}", value < range.endInclusive) { onChange(snap(value + step)) }
         }
     }
 }

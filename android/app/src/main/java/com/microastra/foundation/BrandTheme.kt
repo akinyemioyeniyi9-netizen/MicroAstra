@@ -85,6 +85,7 @@ fun MicroAstraTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     val context = LocalContext.current
     val scale = remember(context) { systemAnimatorScale(context) }
+    val powerSave = remember(context) { runCatching { (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isPowerSaveMode }.getOrDefault(false) }
     val colors = brandColors(dark)
     val scheme = if (dark) darkColorScheme(
         primary = colors.micro, onPrimary = Color(BrandPalette.ABYSS),
@@ -103,7 +104,8 @@ fun MicroAstraTheme(content: @Composable () -> Unit) {
     )
     CompositionLocalProvider(
         LocalBrandColors provides colors,
-        LocalReduceMotion provides MotionPolicy.reduced(scale),
+        // Decorative motion also stops in battery saver.
+        LocalReduceMotion provides (MotionPolicy.reduced(scale) || powerSave),
     ) {
         MaterialTheme(colorScheme = scheme, typography = BrandTypography, shapes = BrandShapes, content = content)
     }

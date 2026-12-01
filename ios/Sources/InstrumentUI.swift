@@ -187,6 +187,9 @@ struct InstrumentDial: View {
                 Text(format(value)).font(.system(.callout, design: .monospaced).weight(.semibold)).foregroundColor(colors.text)
                     .contentTransition(.numericText())
             }
+            HStack(spacing: 8) {
+            RoundIconButton(systemImage: "minus", label: "Decrease \(title.lowercased())") { value = snap(value - step) }
+                .disabled(value <= range.lowerBound).opacity(value <= range.lowerBound ? 0.35 : 1)
             GeometryReader { geo in
                 let mid = geo.size.width / 2
                 let steps = Int(((range.upperBound - range.lowerBound) / step).rounded())
@@ -220,6 +223,9 @@ struct InstrumentDial: View {
             }
             .frame(height: 34)
             .mask(LinearGradient(colors: [.clear, .black, .black, .clear], startPoint: .leading, endPoint: .trailing))
+            RoundIconButton(systemImage: "plus", label: "Increase \(title.lowercased())") { value = snap(value + step) }
+                .disabled(value >= range.upperBound).opacity(value >= range.upperBound ? 0.35 : 1)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
