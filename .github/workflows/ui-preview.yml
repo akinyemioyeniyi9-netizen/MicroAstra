@@ -28,7 +28,7 @@ jobs:
           print(c[-1]["udid"])')"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Build for simulator
-        run: xcodebuild -project ios/MicroAstra.xcodeproj -scheme MicroAstra -configuration Debug -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project ios/MicroAstra.xcodeproj -scheme MicroAstra -configuration Debug -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/dd" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
       - name: Capture screens
         env:
           UDID: ${{ steps.sim.outputs.udid }}
