@@ -20,7 +20,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Isolated research environment
         run: |
-          python3 -m venv "$RUNNER_TEMP/ma-validation"
+          PYTHON="$(find "${RUNNER_TOOL_CACHE:-/opt/hostedtoolcache}/Python" -path '*/3.11.*/x64/bin/python3.11' -type f 2>/dev/null | sort -V | tail -n1 || true)"
+          if [ -z "$PYTHON" ]; then PYTHON="$(command -v python3.11)"; fi
+          "$PYTHON" --version
+          "$PYTHON" -m venv "$RUNNER_TEMP/ma-validation"
           "$RUNNER_TEMP/ma-validation/bin/python" -m pip install --only-binary=:all: ai-edge-litert==2.1.0 onnxruntime==1.23.0 onnx==1.19.1 tflite==2.18.0 flatbuffers==25.9.23 numpy==2.2.6
           "$RUNNER_TEMP/ma-validation/bin/python" -m pip freeze
       - name: Matched synthetic CPU inference
