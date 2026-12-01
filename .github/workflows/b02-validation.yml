@@ -1,0 +1,30 @@
+name: B1-B2 corrective validation
+on:
+  pull_request:
+    paths:
+      - 'validation/b02/**'
+      - '.github/workflows/b02-validation.yml'
+permissions:
+  contents: read
+jobs:
+  dependency-screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: python3 validation/b02/dependency_screen.py
+  runtime-host-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Isolated research environment
+        run: |
+          python3 -m venv "$RUNNER_TEMP/ma-validation"
+          "$RUNNER_TEMP/ma-validation/bin/python" -m pip install --only-binary=:all: ai-edge-litert==2.1.0 onnxruntime==1.23.0 onnx==1.19.1 tflite==2.18.0 flatbuffers==25.9.23 numpy==2.2.6
+          "$RUNNER_TEMP/ma-validation/bin/python" -m pip freeze
+      - name: Matched synthetic CPU inference
+        run: |
+          "$RUNNER_TEMP/ma-validation/bin/python" validation/b02/runtime_smoke.py
+          echo "GPU device nodes (if any):"
+          ls /dev/dri /dev/nvidia* 2>/dev/null || true
