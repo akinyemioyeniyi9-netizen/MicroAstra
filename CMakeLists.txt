@@ -36,3 +36,10 @@ if(BUILD_TESTING AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
   target_compile_features(observability_reference PRIVATE cxx_std_20)
   add_test(NAME observability_reference_controls COMMAND observability_reference)
 endif()
+
+# B11 host-only synthetic evaluation reference, never linked into mobile.
+if(BUILD_TESTING AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
+  add_executable(selective_evaluation research/b11/selective_evaluation.cpp)
+  target_compile_features(selective_evaluation PRIVATE cxx_std_20)
+  add_test(NAME selective_evaluation_controls COMMAND selective_evaluation)
+endif()

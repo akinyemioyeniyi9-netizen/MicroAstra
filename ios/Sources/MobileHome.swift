@@ -26,6 +26,7 @@ public struct FoundationView: View {
                             Text(captureValidationEnabled ? "Capture validation enabled" : "Camera access restricted")
                             Text("Engine interface v\(EngineBridge.abiVersion)")
                             Text("RAW, GPU, AI and scientific processing not enabled.")
+                            Text("Scientific AI: unavailable. No model or runtime approved. Recognition, structure detection, quality feedback, camera optimisation and AI confidence are not validated. No AI-generated observations. Collect independent evidence before attempting identification.")
                             AdvancedControlsView()
                             Text("Use system appearance, text size and VoiceOver settings.")
                         }.navigationTitle("Settings")

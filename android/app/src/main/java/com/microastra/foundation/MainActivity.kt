@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
                 Text("Camera capture validation: "+if(BuildConfig.CAPTURE_VALIDATION_ENABLED) "enabled for authorised testing" else "restricted")
                 Text("Engine interface: "+(EngineBridge.version()?.toString()?:"unavailable"))
                 Text("Scientific processing, RAW, GPU and AI are not enabled.")
+                Text("Scientific AI: unavailable. No model or runtime approved. Recognition, structure detection, quality feedback, camera optimisation and AI confidence are not validated. No AI-generated observations. Collect independent evidence before attempting identification.")
                 AdvancedControlsView()
                 Text("Use system text size, screen reader and appearance settings.")
             }
