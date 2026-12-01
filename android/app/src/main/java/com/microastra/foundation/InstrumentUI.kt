@@ -453,16 +453,18 @@ fun MicroscopePracticeTarget(contrast: Float, modifier: Modifier = Modifier) {
         val cx = size.width / 2f
         val cy = size.height / 2f
         val s = min(size.width, size.height)
-        for (i in 1..9) drawCircle(tone(.2f), s * .045f * i, Offset(cx, cy), style = Stroke(s * .012f))
-        var x = cx - s * .42f
-        var y = cy - s * .42f
-        for (g in 0 until 5) {
-            val w = s * .03f / 1.35f.pow(g)
+        // Concentric rings in the centre; finer bar triplets in a band above (vertical) and below (horizontal),
+        // kept clear of the rings and inside the field stop.
+        for (i in 1..8) drawCircle(tone(.2f), s * .032f * i, Offset(cx, cy), style = Stroke(s * .01f))
+        val widths = List(4) { s * .026f / 1.35f.pow(it) }
+        val band = widths.sumOf { (it * 7f).toDouble() }.toFloat() - widths.last() * 2f
+        var x = cx - band / 2f
+        for (w in widths) {
             for (b in 0 until 3) {
-                drawRect(tone(.08f), Offset(x + b * 2 * w, y), Size(w, w * 5))
-                drawRect(tone(.08f), Offset(x + w * 6.5f, y + b * 2 * w), Size(w * 5, w))
+                drawRect(tone(.08f), Offset(x + b * 2 * w, cy - s * .31f - w * 3), Size(w, w * 3))
+                drawRect(tone(.08f), Offset(x, cy + s * .31f + b * 2 * w), Size(w * 5, w))
             }
-            x += w * 13; y += w * 2
+            x += w * 7
         }
     }
 }

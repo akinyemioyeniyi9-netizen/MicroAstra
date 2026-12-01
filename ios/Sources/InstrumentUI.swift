@@ -450,19 +450,20 @@ struct MicroscopePracticeTarget: View {
             ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(tone(0.9)))
             let cx = Double(size.width) / 2, cy = Double(size.height) / 2
             let s = Double(min(size.width, size.height))
-            for i in 1...9 {
-                let r = s * 0.045 * Double(i)
-                ctx.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)), with: .color(tone(0.2)), lineWidth: s * 0.012)
+            for i in 1...8 {
+                let r = s * 0.032 * Double(i)
+                ctx.stroke(Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: 2 * r, height: 2 * r)), with: .color(tone(0.2)), lineWidth: s * 0.01)
             }
-            // Bar groups getting finer, in two orientations.
-            var x = cx - s * 0.42, y = cy - s * 0.42
-            for g in 0..<5 {
-                let w = s * 0.03 / pow(1.35, Double(g))
+            // Finer bar triplets in a band above (vertical) and below (horizontal), clear of the rings and inside the field stop.
+            let widths: [Double] = (0..<4).map { s * 0.026 / pow(1.35, Double($0)) }
+            let band = widths.reduce(0) { $0 + $1 * 7 } - widths[3] * 2
+            var x = cx - band / 2
+            for w in widths {
                 for b in 0..<3 {
-                    ctx.fill(Path(CGRect(x: x + Double(b) * 2 * w, y: y, width: w, height: w * 5)), with: .color(tone(0.08)))
-                    ctx.fill(Path(CGRect(x: x + w * 6.5, y: y + Double(b) * 2 * w, width: w * 5, height: w)), with: .color(tone(0.08)))
+                    ctx.fill(Path(CGRect(x: x + Double(b) * 2 * w, y: cy - s * 0.31 - w * 3, width: w, height: w * 3)), with: .color(tone(0.08)))
+                    ctx.fill(Path(CGRect(x: x, y: cy + s * 0.31 + Double(b) * 2 * w, width: w * 5, height: w)), with: .color(tone(0.08)))
                 }
-                x += w * 13; y += w * 2
+                x += w * 7
             }
         }
     }
