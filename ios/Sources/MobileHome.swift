@@ -2,6 +2,7 @@
 import SwiftUI
 import AVFoundation
 import UIKit
+import ImageIO
 
 public struct FoundationView: View {
     @Environment(\.colorScheme) private var scheme
@@ -75,29 +76,58 @@ private struct GalleryView: View {
     let store:ObservationStore
     @State private var items:[Observation]=[]
     @State private var selected:Observation?
+    @State private var thumbnail:UIImage?
     @State private var deleting=false
     @State private var failureMessage=""
-    private func refresh(){do{items=try store.list();failureMessage=""}catch{failureMessage="Local storage unavailable."}}
+    @State private var filter=LaboratoryFilter.all
+    @State private var note=""
+    @State private var showDraft=false
+    private func clearSelection(){selected=nil;thumbnail=nil;note="";showDraft=false}
+    private func refresh(){
+        clearSelection()
+        do{items=try store.list();failureMessage=""}catch{items=[];failureMessage="Local storage unavailable."}
+    }
+    private func choose(_ item:Observation){
+        clearSelection();selected=item
+        if let src=CGImageSourceCreateWithURL(item.url as CFURL,nil),
+           let cg=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1024] as CFDictionary),cg.width<=1024,cg.height<=1024{
+            thumbnail=UIImage(cgImage:cg)
+        }
+    }
     var body:some View{
         ScrollView{
             VStack(alignment:.leading,spacing:16){
-                Text("Original standard photos • stored locally")
+                Text("Personal Scientific Laboratory").font(.title2)
+                Text("Local observation history • capture provenance unverified")
+                Picker("Filter by instrument",selection:$filter){ForEach(LaboratoryFilter.allCases){f in Text(f.rawValue).tag(f)}}
+                    .onChange(of:filter){_ in clearSelection()}
+                Button("Refresh history"){refresh()}.frame(minHeight:44)
                 if !failureMessage.isEmpty{Text(failureMessage)}
-                if items.isEmpty{Text("No observations saved.")}
-                ForEach(items){item in
-                    Button("\(item.instrument.rawValue) · \(Date(timeIntervalSince1970:Double(item.createdMillis)/1000).formatted())"){selected=item}.frame(minHeight:44)
+                let visible=LaboratoryRecord.history(items,filter:filter)
+                if visible.isEmpty{Text("No observations in this filter.")}
+                ForEach(visible){item in
+                    Button("\(item.instrument.rawValue) · \(Date(timeIntervalSince1970:Double(item.createdMillis)/1000).formatted())"){choose(item)}.frame(minHeight:44)
                 }
                 if let item=selected{
-                    Text("Original photo • resolution not assessed")
-                    if let image=UIImage(contentsOfFile:item.url.path){
-                        Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:300).accessibilityLabel("Saved original observation")
+                    Text("Local stored original • capture provenance unverified")
+                    if let image=thumbnail{
+                        Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:300).accessibilityLabel("Saved original observation display preview")
                     }else{Text("Image could not be displayed.")}
+                    ScientificIntegrityPanel(store:store,source:item).id(item.id)
+                    if thumbnail != nil{
+                        Text("Temporary notebook — user-entered notes, not verified observations")
+                        TextEditor(text:Binding(get:{note},set:{note=LaboratoryRecord.boundedNote($0)})).frame(minHeight:100).accessibilityLabel("Observation note")
+                        Text("\(note.utf16.count)/500 UTF-16 units. Not saved; cleared on selection, refresh or leaving Laboratory.")
+                        Button(showDraft ? "Hide draft":"Preview report draft"){showDraft.toggle()}.frame(minHeight:44)
+                        if showDraft{Text(LaboratoryRecord.report(item,note:note))}
+                    }
                     Button("Delete original and metadata",role:.destructive){deleting=true}.frame(minHeight:44)
                 }
+                Text("Persistent notebook, spatial annotation, original-versus-processed comparison, measurement records, scientific reports, export and licensed reference downloads are restricted. No upload or telemetry introduced.")
             }.padding(24)
-        }.navigationTitle("Laboratory").onAppear{refresh()}.confirmationDialog("Delete observation?",isPresented:$deleting,titleVisibility:.visible){
+        }.navigationTitle("Laboratory").onAppear{refresh()}.onDisappear{clearSelection()}.confirmationDialog("Delete observation?",isPresented:$deleting,titleVisibility:.visible){
             Button("Delete original and metadata",role:.destructive){
-                if let item=selected{do{try store.delete(id:item.id);selected=nil;refresh()}catch{failureMessage="Deletion failed."}}
+                if let item=selected{do{try store.delete(id:item.id);refresh()}catch{failureMessage="Deletion failed."}}
             }
             Button("Cancel",role:.cancel){}
         }message:{Text("The original and associated metadata will be deleted from local storage.")}

@@ -129,20 +129,52 @@ class MainActivity : ComponentActivity() {
     var error by remember{mutableStateOf("")}
     var selected by remember{mutableStateOf<Observation?>(null)}
     var deleting by remember{mutableStateOf<Observation?>(null)}
-    fun refresh(){runCatching{store.list()}.onSuccess{items=it;error=""}.onFailure{error="Local storage unavailable."}}
+    var filter by remember{mutableStateOf(LaboratoryFilter.ALL)}
+    var note by remember{mutableStateOf("")}
+    var showDraft by remember{mutableStateOf(false)}
+    fun clearSelection(){selected=null;note="";showDraft=false}
+    fun refresh(){
+        clearSelection()
+        runCatching{store.list()}.onSuccess{items=it;error=""}.onFailure{items=emptyList();error="Local storage unavailable."}
+    }
     LaunchedEffect(Unit){refresh()}
-    Text("Original standard photos • stored locally")
+    Text("Personal Scientific Laboratory",style=MaterialTheme.typography.titleLarge)
+    Text("Local observation history • capture provenance unverified")
+    Text("Filter by instrument")
+    LaboratoryFilter.entries.forEach{f->
+        OutlinedButton(onClick={filter=f;clearSelection()},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+            Text((if(filter==f)"Selected: " else "")+when(f){LaboratoryFilter.ALL->"All";LaboratoryFilter.MICROSCOPE->"Microscope";LaboratoryFilter.TELESCOPE->"Telescope"})
+        }
+    }
+    OutlinedButton(onClick={refresh()},modifier=Modifier.heightIn(min=48.dp)){Text("Refresh history")}
     if(error.isNotEmpty())Text(error)
-    if(items.isEmpty())Text("No observations saved.")
-    for(item in items){
-        OutlinedButton(onClick={selected=item},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("${item.instrument.name} · ${DateFormat.getDateTimeInstance().format(Date(item.createdMillis))}")}
+    val visible=LaboratoryRecord.history(items,filter)
+    if(visible.isEmpty())Text("No observations in this filter.")
+    for(item in visible){
+        OutlinedButton(onClick={clearSelection();selected=item},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("${item.instrument.name} · ${DateFormat.getDateTimeInstance().format(Date(item.createdMillis))}")}
     }
     selected?.let{item->
-        val bitmap=remember(item.id){runCatching{BitmapFactory.decodeFile(item.file.path,BitmapFactory.Options().apply{inSampleSize=4})}.getOrNull()}
-        Text("Original photo • resolution not assessed")
-        if(bitmap!=null)Image(bitmap.asImageBitmap(),contentDescription="Saved original observation",modifier=Modifier.fillMaxWidth().heightIn(max=280.dp),contentScale=ContentScale.Fit)
+        val bitmap=remember(item.id){runCatching{
+            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+            BitmapFactory.decodeFile(item.file.path,bounds)
+            require(bounds.outWidth>0&&bounds.outHeight>0)
+            var sample=1
+            while(maxOf(bounds.outWidth,bounds.outHeight).toLong()>1024L*sample)sample*=2
+            BitmapFactory.decodeFile(item.file.path,BitmapFactory.Options().apply{inSampleSize=sample})?.takeIf{it.width<=1024&&it.height<=1024}
+        }.getOrNull()}
+        Text("Local stored original • capture provenance unverified")
+        if(bitmap!=null)Image(bitmap.asImageBitmap(),contentDescription="Saved original observation display preview",modifier=Modifier.fillMaxWidth().heightIn(max=280.dp),contentScale=ContentScale.Fit)
         else Text("Image could not be displayed.")
+        ScientificIntegrityPanel(store,item)
+        if(bitmap!=null){
+            Text("Temporary notebook — user-entered notes, not verified observations")
+            OutlinedTextField(value=note,onValueChange={note=LaboratoryRecord.boundedNote(it)},label={Text("Observation note")},modifier=Modifier.fillMaxWidth(),minLines=3)
+            Text("${note.length}/500 UTF-16 units. Not saved; cleared on selection, refresh or leaving Laboratory.")
+            OutlinedButton(onClick={showDraft=!showDraft},modifier=Modifier.heightIn(min=48.dp)){Text(if(showDraft)"Hide draft" else "Preview report draft")}
+            if(showDraft)Text(LaboratoryRecord.report(item,note))
+        }
         OutlinedButton(onClick={deleting=item},modifier=Modifier.heightIn(min=48.dp)){Text("Delete original and metadata")}
     }
-    deleting?.let{item->AlertDialog(onDismissRequest={deleting=null},title={Text("Delete observation?")},text={Text("The original and associated metadata will be deleted from local storage.")},confirmButton={TextButton(onClick={deleting=null;val ok=runCatching{store.delete(item.id)}.getOrDefault(false);if(ok){selected=null;refresh()}else error="Deletion failed."}){Text("Delete")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}
+    Text("Persistent notebook, spatial annotation, original-versus-processed comparison, measurement records, scientific reports, export and licensed reference downloads are restricted. No upload or telemetry introduced.")
+    deleting?.let{item->AlertDialog(onDismissRequest={deleting=null},title={Text("Delete observation?")},text={Text("The original and associated metadata will be deleted from local storage.")},confirmButton={TextButton(onClick={deleting=null;val ok=runCatching{store.delete(item.id)}.getOrDefault(false);if(ok){refresh()}else error="Deletion failed."}){Text("Delete")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}
 }
