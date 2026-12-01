@@ -16,6 +16,7 @@ jobs:
       - run: ctest --test-dir build --output-on-failure
       - run: ./build/foundation_benchmark
       - run: ./build/reference_comparison_benchmark
+      - run: ./build/observability_reference
   swift-bridge:
     runs-on: macos-15
     timeout-minutes: 15

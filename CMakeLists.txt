@@ -29,3 +29,10 @@ if(BUILD_TESTING AND NOT ANDROID)
   add_executable(reference_comparison_benchmark core/tests/reference_comparison_benchmark.cpp)
   target_link_libraries(reference_comparison_benchmark PRIVATE microastra_core)
 endif()
+
+# B10 host-only synthetic observability experiment; never linked into mobile.
+if(BUILD_TESTING AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
+  add_executable(observability_reference research/b10/observability_reference.cpp)
+  target_compile_features(observability_reference PRIVATE cxx_std_20)
+  add_test(NAME observability_reference_controls COMMAND observability_reference)
+endif()
