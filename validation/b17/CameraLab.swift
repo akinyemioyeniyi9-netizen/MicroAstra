@@ -12,6 +12,15 @@ enum LabPolicy {
     static let maxRecords = 20
 }
 
+// Shared cancellation token: invalidate queued work as soon as main revokes consent.
+final class LabRunGate {
+    private let lock = NSLock()
+    private var token: Int?
+    func activate(_ value: Int) { lock.lock(); defer { lock.unlock() }; token = value }
+    func revoke() { lock.lock(); defer { lock.unlock() }; token = nil }
+    func allows(_ value: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return token == value }
+}
+
 #if os(iOS)
 import SwiftUI
 import UIKit
@@ -100,6 +109,30 @@ private struct LabStore {
         let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary)
         return (evidence, cg.map { UIImage(cgImage: $0) })
     }
+    func latest() throws -> (CaptureEvidence, UIImage?)? {
+        let dirs = try records()
+        let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
+        let candidates = try dirs.map { dir -> (CaptureEvidence, URL) in
+            let metadata = dir.appendingPathComponent("evidence.json")
+            let v = try metadata.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+            guard v.isRegularFile == true, v.isSymbolicLink != true,
+                  let size = v.fileSize, size > 0, size <= 65536 else { throw LabError.invalid }
+            let e = try decoder.decode(CaptureEvidence.self, from: Data(contentsOf: metadata))
+            guard e.schemaVersion == 1, e.captureID.uuidString == dir.lastPathComponent else { throw LabError.invalid }
+            return (e, dir)
+        }
+        guard let (e, dir) = candidates.max(by: { $0.0.capturedAt < $1.0.capturedAt }) else { return nil }
+        let url = dir.appendingPathComponent("original.jpg")
+        let v = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+        guard v.isRegularFile == true, v.isSymbolicLink != true, let size = v.fileSize,
+              size == e.bytes, size > 0, size <= LabPolicy.maxBytes else { throw LabError.invalid }
+        let bytes = try Data(contentsOf: url)
+        guard bytes.count == size,
+              SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == e.sha256,
+              let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { throw LabError.invalid }
+        let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary)
+        return (e, cg.map { UIImage(cgImage: $0) })
+    }
     func clear() throws {
         if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
     }
@@ -110,6 +143,7 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
     private let queue = DispatchQueue(label: "MicroAstra.controlledCamera")
     private let output = AVCapturePhotoOutput()
     private let store = LabStore()
+    private let runGate = LabRunGate()
     // Session state below is confined to queue; published state and generation to main.
     private var device: AVCaptureDevice?
     private var pending: PendingPhoto?
@@ -154,7 +188,13 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
     func refresh() {
         guard !active && !starting else { return }
         lenses = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera], mediaType: .video, position: .back).devices.filter { !$0.isVirtualDevice && $0.position == .back }
-        do { count = try store.records().count } catch { status = "Local record inventory unavailable." }
+        do {
+            count = try store.records().count
+            if let (e, image) = try store.latest() {
+                evidence = e; thumbnail = image
+                status = "Latest stored JPEG hash matches its local evidence record."
+            } else { evidence = nil; thumbnail = nil }
+        } catch { evidence = nil; thumbnail = nil; status = "Local record inventory or integrity check failed." }
     }
     func start(id: String, acknowledged: Bool) {
         guard acknowledged, UIApplication.shared.applicationState == .active, !active, !starting,
@@ -168,6 +208,7 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
                 guard LabPolicy.mayStart(acknowledged: acknowledged, foreground: UIApplication.shared.applicationState == .active, permitted: granted, physicalRearLens: !selected.isVirtualDevice) else {
                     self.stop("Permission denied or app inactive. Check Settings and explicitly restart."); return
                 }
+                self.runGate.activate(token)
                 self.configure(selected, token: token)
             }
         }
@@ -179,6 +220,7 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
     }
     private func configure(_ selected: AVCaptureDevice, token: Int) {
         queue.async {
+            guard self.runGate.allows(token) else { return }
             self.pending = nil
             self.session.beginConfiguration()
             for input in self.session.inputs { self.session.removeInput(input) }
@@ -204,10 +246,12 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
                 return
             }
             self.device = selected; self.requestedFocus = nil; self.requestedISO = nil; self.requestedSeconds = nil
+            guard self.runGate.allows(token) else { return }
             self.session.startRunning()
+            if !self.runGate.allows(token) { self.session.stopRunning(); return }
             let running = self.session.isRunning
             let jpeg = self.output.availablePhotoCodecTypes.contains(.jpeg)
-            let focus = selected.isLockingFocusWithCustomLensPositionSupported
+            let focus = selected.isFocusModeSupported(.locked) && selected.isLockingFocusWithCustomLensPositionSupported
             let exposure = selected.isExposureModeSupported(.custom)
             let format = selected.activeFormat
             let range = String(format: "ISO %.0f–%.0f; exposure %.6f–%.6f s", format.minISO, format.maxISO, CMTimeGetSeconds(format.minExposureDuration), CMTimeGetSeconds(format.maxExposureDuration))
@@ -223,6 +267,7 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
         }
     }
     func stop(_ message: String = "Camera stopped.") {
+        runGate.revoke()
         generation += 1; operation = nil; active = false; starting = false; busy = false
         focusSupported = false; exposureSupported = false; range = ""; status = message
         queue.async {
@@ -252,7 +297,7 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
     func focus(_ value: Double) {
         guard LabPolicy.bounded(value, 0, 1), focusSupported, let (token, op) = beginOperation() else { status = "Focus requires a supported lens and a value from 0 to 1."; return }
         queue.async {
-            guard let d = self.device, d.isLockingFocusWithCustomLensPositionSupported else { self.finish(token, op, "Manual focus unavailable."); return }
+            guard self.runGate.allows(token), let d = self.device, d.isFocusModeSupported(.locked), d.isLockingFocusWithCustomLensPositionSupported else { self.finish(token, op, "Manual focus unavailable."); return }
             do {
                 try d.lockForConfiguration()
                 self.requestedFocus = value
@@ -266,7 +311,7 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
     func exposure(iso: Double, seconds: Double) {
         guard exposureSupported, iso.isFinite, seconds.isFinite, let (token, op) = beginOperation() else { status = "Manual exposure requires supported numeric values."; return }
         queue.async {
-            guard let d = self.device, d.isExposureModeSupported(.custom),
+            guard self.runGate.allows(token), let d = self.device, d.isExposureModeSupported(.custom),
                   LabPolicy.bounded(iso, Double(d.activeFormat.minISO), Double(d.activeFormat.maxISO)),
                   LabPolicy.bounded(seconds, CMTimeGetSeconds(d.activeFormat.minExposureDuration), CMTimeGetSeconds(d.activeFormat.maxExposureDuration)) else {
                 self.finish(token, op, "Values outside the current lens range."); return
@@ -287,10 +332,10 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
     func capture() {
         guard count < LabPolicy.maxRecords, let (token, op) = beginOperation() else { status = "Capture unavailable or local record limit reached."; return }
         queue.async {
-            guard let d = self.device, self.session.isRunning, self.output.availablePhotoCodecTypes.contains(.jpeg) else { self.finish(token, op, "JPEG capture unavailable."); return }
+            guard self.runGate.allows(token), let d = self.device, self.session.isRunning, self.output.availablePhotoCodecTypes.contains(.jpeg), self.output.supportedFlashModes.contains(.off) else { self.finish(token, op, "JPEG capture unavailable."); return }
             let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
             settings.photoQualityPrioritization = .speed
-            if self.output.supportedFlashModes.contains(.off) { settings.flashMode = .off }
+            settings.flashMode = .off
             self.pending = PendingPhoto(id: settings.uniqueID, generation: token, operation: op,
                 snapshot: DeviceSnapshot(lens: Self.label(d), focus: Double(d.lensPosition), iso: Double(d.iso),
                     seconds: CMTimeGetSeconds(d.exposureDuration), focusMode: String(describing: d.focusMode), exposureMode: String(describing: d.exposureMode),
@@ -392,11 +437,11 @@ private struct CameraLabView: View {
                         Text("EXIF exposure: " + (e.exifExposureSeconds.map { String(format: "%.6f s", $0) } ?? "unavailable"))
                         Text("SHA-256: " + e.sha256).font(.caption).textSelection(.enabled)
                     }
-                    Button("Delete all local test records", role: .destructive) { deleting = true }.disabled(lab.active || lab.starting || lab.busy || lab.count == 0).frame(minHeight: 44)
+                    Button("Delete all local test records", role: .destructive) { deleting = true }.disabled(lab.active || lab.starting || lab.busy).frame(minHeight: 44)
                 }.padding()
             }.navigationTitle("MA Camera Lab")
         }.onChange(of: scene) { phase in
-            if phase == .background || (phase == .inactive && lab.active) { agreed = false; lab.stop("App left foreground. Restart explicitly.") }
+            if phase == .background || (phase == .inactive && (lab.active || lab.starting)) { agreed = false; lab.stop("App left foreground. Restart explicitly.") }
         }.onDisappear { agreed = false; lab.stop() }
         .confirmationDialog("Delete all local test records?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete originals and metadata", role: .destructive) { lab.clearRecords() }

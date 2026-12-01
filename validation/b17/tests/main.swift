@@ -13,4 +13,12 @@ for invalid in [Double.nan, Double.infinity, -0.01, 1.01] {
     check(!LabPolicy.bounded(invalid,0,1), "deny invalid")
 }
 check(!LabPolicy.bounded(0.5,1,0), "inverted bounds")
+let gate = LabRunGate()
+check(!gate.allows(1), "default closed")
+gate.activate(1)
+check(gate.allows(1) && !gate.allows(2), "exact token")
+gate.revoke()
+check(!gate.allows(1), "revoke")
+gate.activate(2)
+check(!gate.allows(1) && gate.allows(2), "stale token rejected")
 print("Camera lab pure policy checks passed; hardware untested.")
