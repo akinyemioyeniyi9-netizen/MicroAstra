@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
         Text("Offline lens, manual focus and exposure planning. Reported capabilities are not validated; focus values are not measured distances.")
         AdvancedControlsView()
     }
+    AstronomyPlanningPanel()
     Text("Live lens switching, manual distant focus, exposure execution, stabilisation and capture are restricted.")
     Button(onClick={},enabled=TelescopeSafety.liveAvailable(),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Live telescope restricted")}
 }

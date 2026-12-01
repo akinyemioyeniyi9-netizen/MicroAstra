@@ -69,6 +69,7 @@ struct TelescopeWorkspace:View{
                 Text("Offline lens, manual focus and exposure planning. Reported capabilities are not validated; focus values are not measured distances.")
                 AdvancedControlsView()
             }
+            AstronomyPlanningPanel()
             Text("Live lens switching, manual distant focus, exposure execution, stabilisation and capture are restricted.")
             Button("Live telescope restricted"){}.disabled(!TelescopeSafety.liveAvailable).frame(minHeight:44)
         }.onAppear{refresh()}
