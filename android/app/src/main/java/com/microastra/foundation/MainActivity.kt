@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
         OutlinedButton(onClick={camera.close();opened=false;ready=false},modifier=Modifier.heightIn(min=48.dp)){Text("Stop camera")}
     }
     Text(status)
-    Button(onClick={camera.capture()},enabled=ready&&opened,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Capture original")}
+    Button(onClick={camera.capture()},enabled=ready&&opened&&foreground&&acknowledged&&permission&&BuildConfig.CAPTURE_VALIDATION_ENABLED,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Capture original")}
     if(result.isNotEmpty())Text(result)
 }
 @Composable private fun Gallery(store:ObservationStore){

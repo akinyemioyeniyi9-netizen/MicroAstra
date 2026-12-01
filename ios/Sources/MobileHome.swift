@@ -51,7 +51,7 @@ private struct InstrumentView: View {
                 Toggle("I will use this camera only for safe, non-solar observation.",isOn:$acknowledged)
                     .onChange(of:acknowledged){if !$0{camera.stop()}}
                 if !validationEnabled { Text("Live camera access is restricted pending device and governance validation.") }
-                Button("Start camera"){camera.requestAndStart(allowed:validationEnabled && acknowledged && scene == .active)}.disabled(!validationEnabled || !acknowledged || scene != .active || camera.active).frame(minHeight:44)
+                Button("Start camera"){camera.requestAndStart(allowed:validationEnabled && acknowledged && scene == .active)}.disabled(!validationEnabled || !acknowledged || scene != .active || camera.active || camera.starting).frame(minHeight:44)
                 if camera.active { CameraPreview(session:camera.session).frame(minHeight:220,idealHeight:280,maxHeight:320).accessibilityLabel("Live standard camera preview")
                     Button("Stop camera"){camera.stop()}.frame(minHeight:44)
                 }
@@ -65,7 +65,7 @@ private struct InstrumentView: View {
                 if !message.isEmpty{Text(message)}
             }.padding(24)
         }.navigationTitle(instrument.rawValue).onDisappear{camera.stop()}
-         .onChange(of:scene){if $0 != .active{acknowledged=false;camera.stop()}}
+         .onChange(of:scene){if $0 == .background{acknowledged=false;camera.stop()}}
     }
 }
 private struct GalleryView: View {
@@ -73,13 +73,13 @@ private struct GalleryView: View {
     @State private var items:[Observation]=[]
     @State private var selected:Observation?
     @State private var deleting=false
-    @State private var error=""
-    private func refresh(){do{items=try store.list();error=""}catch{error="Local storage unavailable."}}
+    @State private var failureMessage=""
+    private func refresh(){do{items=try store.list();failureMessage=""}catch{failureMessage="Local storage unavailable."}}
     var body:some View{
         ScrollView{
             VStack(alignment:.leading,spacing:16){
                 Text("Original standard photos • stored locally")
-                if !error.isEmpty{Text(error)}
+                if !failureMessage.isEmpty{Text(failureMessage)}
                 if items.isEmpty{Text("No observations saved.")}
                 ForEach(items){item in
                     Button("\(item.instrument.rawValue) · \(Date(timeIntervalSince1970:Double(item.createdMillis)/1000).formatted())"){selected=item}.frame(minHeight:44)
@@ -94,7 +94,7 @@ private struct GalleryView: View {
             }.padding(24)
         }.navigationTitle("Laboratory").onAppear{refresh()}.confirmationDialog("Delete observation?",isPresented:$deleting,titleVisibility:.visible){
             Button("Delete original and metadata",role:.destructive){
-                if let item=selected{do{try store.delete(id:item.id);selected=nil;refresh()}catch{error="Deletion failed."}}
+                if let item=selected{do{try store.delete(id:item.id);selected=nil;refresh()}catch{failureMessage="Deletion failed."}}
             }
             Button("Cancel",role:.cancel){}
         }message:{Text("The original and associated metadata will be deleted from local storage.")}

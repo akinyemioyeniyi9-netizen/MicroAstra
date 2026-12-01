@@ -27,7 +27,7 @@ public final class ObservationStore {
         #else
         try bytes.write(to: url, options: .atomic)
         #endif
-        return Observation(id: id, instrument: instrument, createdMillis: now, url: url)
+        return Observation(id: id, instrument: instrument, createdMillis: now, url: url.standardizedFileURL.resolvingSymlinksInPath())
     }
     public func list() throws -> [Observation] {
         guard FileManager.default.fileExists(atPath: root.path) else { return [] }
@@ -36,7 +36,7 @@ public final class ObservationStore {
             guard v.isRegularFile == true, v.isSymbolicLink != true, url.pathExtension == "jpg" else { return nil }
             let parts = url.deletingPathExtension().lastPathComponent.split(separator: "_")
             guard parts.count == 3, let instrument = Instrument(rawValue: String(parts[0])), let time = Int64(parts[1]), time >= 0, let id = UUID(uuidString: String(parts[2])) else { return nil }
-            return Observation(id: id,instrument: instrument,createdMillis: time,url: url)
+            return Observation(id: id,instrument: instrument,createdMillis: time,url: url.standardizedFileURL.resolvingSymlinksInPath())
         }.sorted { $0.createdMillis > $1.createdMillis }
     }
     public func delete(id: UUID) throws {

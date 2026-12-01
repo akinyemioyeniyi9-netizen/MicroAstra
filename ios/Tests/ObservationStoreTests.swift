@@ -11,6 +11,7 @@ final class ObservationStoreTests:XCTestCase {
         let b=try store.save(instrument:.telescope,bytes:bytes,now:124)
         XCTAssertEqual(try Data(contentsOf:a.url),bytes)
         XCTAssertEqual(try ObservationStore(root:root).list(),[b,a])
+        XCTAssertEqual(try ObservationStore(root:root).list().map { try Data(contentsOf:$0.url) },[bytes,bytes])
         try store.delete(id:a.id)
         XCTAssertFalse(FileManager.default.fileExists(atPath:a.url.path))
         XCTAssertThrowsError(try store.delete(id:a.id))

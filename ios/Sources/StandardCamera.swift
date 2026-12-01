@@ -14,6 +14,7 @@ final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelega
     @Published private(set) var status="Camera not started."
     @Published private(set) var ready=false
     @Published private(set) var active=false
+    @Published private(set) var starting=false
     override init(){
         super.init()
         NotificationCenter.default.addObserver(self,selector:#selector(interrupted(_:)),name:AVCaptureSession.wasInterruptedNotification,object:session)
@@ -22,15 +23,16 @@ final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelega
     deinit{NotificationCenter.default.removeObserver(self)}
     @objc private func interrupted(_ note:Notification){DispatchQueue.main.async{[weak self] in self?.stop();self?.status="Camera interrupted. Reopen camera when available."}}
     func requestAndStart(allowed:Bool){
-        guard allowed else{status="Camera access restricted.";return}
+        guard allowed, !starting, !active else{status="Camera access restricted or already starting.";return}
+        starting=true
         generation+=1;let token=generation
         status="Checking camera permission…"
         switch AVCaptureDevice.authorizationStatus(for:.video){
         case .authorized:start(token)
         case .notDetermined:AVCaptureDevice.requestAccess(for:.video){[weak self] granted in
-            DispatchQueue.main.async{guard let self=self,self.generation==token else{return};if granted{self.start(token)}else{self.status="Camera permission denied. Check system settings."}}
+            DispatchQueue.main.async{guard let self=self,self.generation==token else{return};if granted{self.start(token)}else{self.starting=false;self.status="Camera permission denied. Check system settings."}}
         }
-        default:status="Camera permission denied or restricted. Check system settings."
+        default:starting=false;status="Camera permission denied or restricted. Check system settings."
         }
     }
     private func start(_ token:Int){
@@ -45,19 +47,19 @@ final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelega
                     guard self.session.canAddInput(input),self.session.canAddOutput(self.output) else{throw CameraError.unavailable}
                     self.session.addInput(input);self.session.addOutput(self.output);self.configured=true
                     self.session.commitConfiguration()
-                }catch{self.session.commitConfiguration();DispatchQueue.main.async{if self.generation==token{self.status="Camera configuration unavailable."}};return}
+                }catch{self.session.commitConfiguration();DispatchQueue.main.async{if self.generation==token{self.starting=false;self.status="Camera configuration unavailable."}};return}
             }
             self.session.startRunning()
             let running=self.session.isRunning
             DispatchQueue.main.async{
                 guard self.generation==token else{return}
-                self.active=running;self.ready=running
+                self.starting=false;self.active=running;self.ready=running
                 self.status=running ? "Live standard preview. Resolution not assessed." : "Camera failed to start."
             }
         }
     }
     func stop(){
-        generation+=1;pending=nil;requestID=nil;ready=false;active=false;status="Camera stopped."
+        generation+=1;pending=nil;requestID=nil;ready=false;active=false;starting=false;status="Camera stopped."
         queue.async{[weak self] in self?.session.stopRunning()}
     }
     func capture(saved:@escaping(Data)->Void){
