@@ -1,1 +1,7 @@
-<resources><color name="launcher_background">#0B0C0F</color></resources>
+<resources>
+  <!-- Mirrors design/tokens.json (verified by design/check_design.py). -->
+  <color name="launcher_background">#07090F</color>
+  <color name="brand_abyss">#07090F</color>
+  <color name="brand_mist">#F6F7FB</color>
+  <color name="window_background">#F6F7FB</color>
+</resources>

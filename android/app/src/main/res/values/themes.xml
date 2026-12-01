@@ -1,0 +1,11 @@
+<resources>
+  <!-- Launch theme: shown by the system before the first frame; MainActivity switches to Theme.MicroAstra. -->
+  <style name="Theme.MicroAstra.Launch" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@drawable/launch_background</item>
+    <item name="android:statusBarColor">@color/brand_abyss</item>
+    <item name="android:navigationBarColor">@color/brand_abyss</item>
+  </style>
+  <style name="Theme.MicroAstra" parent="android:Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/window_background</item>
+  </style>
+</resources>
