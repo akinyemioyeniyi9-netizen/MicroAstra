@@ -96,10 +96,12 @@ jobs:
           fi
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           yes | "$manager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
-          "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" > /dev/null
+          "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" | tail -n 5
+          ls "$ANDROID_HOME/emulator/emulator" "$ANDROID_HOME/system-images/android-35/google_apis/x86_64" > /dev/null
           avdmanager="$(dirname "$manager")/avdmanager"
           echo no | "$avdmanager" create avd -n ma -k "system-images;android-35;google_apis;x86_64" -d pixel_7 --force
-          nohup "$ANDROID_HOME/emulator/emulator" -avd ma -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ma -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -accel on -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          sleep 15; tail -n 20 "$RUNNER_TEMP/emulator.log" || true
           "$RUNNER_TEMP/gradle-9.6.1/bin/gradle" --no-daemon :app:assembleDebug
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
       - name: Capture screens
@@ -107,8 +109,18 @@ jobs:
           set -x
           adb="$ANDROID_HOME/platform-tools/adb"
           out="$RUNNER_TEMP/android-screens"; mkdir -p "$out"
-          "$adb" wait-for-device
-          for i in $(seq 1 120); do [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break; sleep 5; done
+          # The emulator was started before the Gradle build. If it has exited, show why and start it once more.
+          if ! pgrep -f "emulator.*-avd ma" > /dev/null; then
+            echo "::warning::Emulator not running after the build; last log lines follow and it is restarted."
+            tail -n 60 "$RUNNER_TEMP/emulator.log" || true
+            nohup "$ANDROID_HOME/emulator/emulator" -avd ma -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -accel on -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator2.log" 2>&1 &
+          fi
+          if ! timeout 600 "$adb" wait-for-device; then
+            echo "::error::Emulator never came online."; tail -n 80 "$RUNNER_TEMP"/emulator*.log || true; exit 1
+          fi
+          booted=0
+          for i in $(seq 1 120); do [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && booted=1 && break; sleep 5; done
+          [ "$booted" = 1 ] || { echo "::error::Emulator did not finish booting."; tail -n 80 "$RUNNER_TEMP"/emulator*.log || true; exit 1; }
           sleep 20
           "$adb" install -r android/app/build/outputs/apk/debug/app-debug.apk
           shot() { "$adb" exec-out screencap -p > "$out/$1.png"; }
