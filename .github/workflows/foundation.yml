@@ -5,6 +5,10 @@ on:
     branches: [main]
 permissions:
   contents: read
+# Supersede older executions for the same PR or branch, not unrelated work.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   portable-core:
     runs-on: ubuntu-latest
@@ -18,12 +22,9 @@ jobs:
       - run: ./build/reference_comparison_benchmark
       - run: ./build/observability_reference
       - run: ./build/selective_evaluation
-  swift-bridge:
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: swift test
+      - run: ./build/portable_conformance
+      - run: python3 validation/b14/check_pending_baseline.py
+      - run: python3 -m unittest discover -s validation/b14 -p 'test_*.py'
   android-build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -53,12 +54,27 @@ jobs:
           "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
           "$RUNNER_TEMP/gradle-9.6.1/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:dependencies --configuration debugRuntimeClasspath
   ios-app:
-    runs-on: macos-15
-    timeout-minutes: 15
+    # Standard (free for public repositories) GitHub-hosted Intel macOS 15 image.
+    # On 1 December 2026 every job targeting the arm64 macOS pool (macos-15 and
+    # macos-26) was rejected by GitHub with "The job was not acquired by Runner
+    # of type hosted even after multiple attempts" plus the notice "Due to
+    # capacity constraints, jobs targeting macOS arm64 runners may experience
+    # longer queue times". macos-15-intel draws from the separate x86_64 pool and
+    # carries the same macOS 15 / Xcode toolchain as the last green macos-15 runs.
+    runs-on: macos-15-intel
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - run: python3 design/generate_icons.py
-      - run: xcodebuild -project ios/MicroAstra.xcodeproj -scheme MicroAstra -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ma-ios" CODE_SIGNING_ALLOWED=NO build
+        id: source
+      - name: Swift integration tests
+        run: swift test
+      - name: Generate iOS application icons
+        id: icons
+        if: ${{ !cancelled() && steps.source.outcome == 'success' }}
+        run: python3 design/generate_icons.py
+      - name: Unsigned iOS simulator application build
+        if: ${{ !cancelled() && steps.icons.outcome == 'success' }}
+        run: xcodebuild -project ios/MicroAstra.xcodeproj -scheme MicroAstra -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ma-ios" CODE_SIGNING_ALLOWED=NO build
   design-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
