@@ -62,6 +62,7 @@ struct TelescopeWorkspace:View{
                 Button("Down"){display=display.pan(0,-0.125) ?? display}.disabled(display.y<=(-TelescopeDisplay.limit(display.zoom))).frame(minHeight:44)
             }
             Button("Reset display"){display = .initial}.frame(minHeight:44)
+            ScientificIntegrityPanel(store:store,source:selected).id(selected?.id)
             Text("Display changes are temporary; no original files are modified. Digital zoom cannot establish additional optical detail.")
             Text("For future terrestrial tests: use a stationary distant object in diffuse daylight, keep away from the Sun, respect privacy and use a stable support if already available. No stabilisation performance is established.")
             Toggle("I am planning only safe, non-solar terrestrial observations.",isOn:$planning)

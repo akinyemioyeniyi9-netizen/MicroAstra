@@ -53,6 +53,7 @@ struct MicroscopeWorkspace:View {
                 Button("Contrast +"){settings=settings.contrastBy(0.125) ?? settings}.disabled(settings.contrast>=1.25).frame(minHeight:44)
             }
             Button("Reset display"){settings = .initial}.frame(minHeight:44)
+            ScientificIntegrityPanel(store:store,source:selected).id(selected?.id)
             Text("Display changes are temporary. Original files are not modified or exported.")
             AdvancedMicroscopyPanel(sourceId:selected?.id,sourceAvailable:thumbnail != nil)
             Text("Live coarse/fine focus, illumination, capture and video recording are restricted pending native hardware and safety validation.")
