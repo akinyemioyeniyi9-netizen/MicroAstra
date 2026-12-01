@@ -31,3 +31,39 @@ jobs:
           "$RUNNER_TEMP/ma-validation/bin/python" validation/b02/runtime_smoke.py
           echo "GPU device nodes (if any):"
           ls /dev/dri /dev/nvidia* 2>/dev/null || true
+  exact-build-graph:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: bec3cab1e8a75505537ab4e2e9cd00da79a24ab1
+          path: b02-baseline
+          persist-credentials: false
+      - name: Verified Gradle and SDK setup
+        run: |
+          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          manager="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f 2>/dev/null | sort | tail -n1 || true)"
+          if [ -z "$manager" ]; then
+            curl --fail --location --silent --show-error https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$RUNNER_TEMP/android-cli.zip"
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $RUNNER_TEMP/android-cli.zip" | sha256sum -c -
+            unzip -q "$RUNNER_TEMP/android-cli.zip" -d "$RUNNER_TEMP/android-cli"
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            mv "$RUNNER_TEMP/android-cli/cmdline-tools" "$ANDROID_HOME/cmdline-tools/19.0"
+            manager="$ANDROID_HOME/cmdline-tools/19.0/bin/sdkmanager"
+          fi
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+          cd b02-baseline/android
+          set -o pipefail
+          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --no-daemon -I "$GITHUB_WORKSPACE/validation/b02/collect_graph.gradle" microastraDependencyInventory | tee "$RUNNER_TEMP/b02-graph.log"
+      - name: Exact graph licence and vulnerability screen
+        run: |
+          grep '^GRAPH_COORD ' "$RUNNER_TEMP/b02-graph.log" | cut -d' ' -f2- | sort -u > "$RUNNER_TEMP/b02-graph-coordinates.txt"
+          python3 validation/b02/dependency_screen.py "$RUNNER_TEMP/b02-graph-coordinates.txt"

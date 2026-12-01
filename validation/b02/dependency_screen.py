@@ -3,8 +3,10 @@ Does not constitute a complete SBOM, legal review, or security clearance.
 """
 import concurrent.futures, json, urllib.request, urllib.error, xml.etree.ElementTree as ET, pathlib, sys, datetime
 ROOT=pathlib.Path(__file__).resolve().parent
-coords=[x for x in (ROOT/"runtime-coordinates.txt").read_text().splitlines() if x and not x.startswith("#")]
-assert len(coords)==80 and len(set(coords))==80
+source=pathlib.Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/"runtime-coordinates.txt"
+coords=[x for x in source.read_text().splitlines() if x and not x.startswith("#")]
+assert coords and len(set(coords))==len(coords)
+if len(sys.argv)==1:assert len(coords)==80
 def request(url, data=None):
     req=urllib.request.Request(url,data=data,headers={"User-Agent":"MicroAstra-dependency-validation/1.0","Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=20) as r:return r.read()
@@ -31,8 +33,10 @@ def pom_info(coord, depth=0):
     return {"coordinate":coord,"error":errors}
 def osv():
     queries=[{"package":{"ecosystem":"Maven","name":":".join(c.split(":")[:2])},"version":c.split(":")[2]} for c in coords]
-    raw=request("https://api.osv.dev/v1/querybatch",json.dumps({"queries":queries}).encode())
-    results=json.loads(raw)["results"]
+    results=[]
+    for start in range(0,len(queries),100):
+        raw=request("https://api.osv.dev/v1/querybatch",json.dumps({"queries":queries[start:start+100]}).encode())
+        results.extend(json.loads(raw)["results"])
     if len(results)!=len(coords):raise ValueError("OSV response count mismatch")
     findings=[]
     for c,r in zip(coords,results):
