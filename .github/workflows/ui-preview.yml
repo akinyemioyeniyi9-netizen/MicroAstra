@@ -99,7 +99,12 @@ jobs:
           "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" | tail -n 5
           ls "$ANDROID_HOME/emulator/emulator" "$ANDROID_HOME/system-images/android-35/google_apis/x86_64" > /dev/null
           avdmanager="$(dirname "$manager")/avdmanager"
-          echo no | "$avdmanager" create avd -n ma -k "system-images;android-35;google_apis;x86_64" -d pixel_7 --force
+          # Pin the AVD location so avdmanager and the emulator agree on where "ma" lives.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$avdmanager" create avd -n ma -k "system-images;android-35;google_apis;x86_64" -d pixel_7 -p "$ANDROID_AVD_HOME/ma.avd" --force
+          printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/ma.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME/ma.avd" > "$ANDROID_AVD_HOME/ma.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
           nohup "$ANDROID_HOME/emulator/emulator" -avd ma -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -accel on -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
           sleep 15; tail -n 20 "$RUNNER_TEMP/emulator.log" || true
           "$RUNNER_TEMP/gradle-9.6.1/bin/gradle" --no-daemon :app:assembleDebug
