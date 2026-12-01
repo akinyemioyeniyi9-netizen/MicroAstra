@@ -53,3 +53,37 @@ extern "C" ma_status ma_reference_summary(ma_context *ctx,const ma_frame_v1 *f,m
     out->pixel_count=static_cast<uint64_t>(f->width)*f->height; out->intensity_sum=sum;
     return MA_OK;
 }
+
+extern "C" ma_status ma_reference_operation_status(uint32_t abi,uint32_t operation) {
+    return abi==MA_ABI_VERSION && operation==MA_REF_COMPARE_GRAY8 ? MA_OK : MA_UNSUPPORTED;
+}
+extern "C" ma_status ma_compare_gray8(ma_context *ctx,const ma_frame_v1 *a,const ma_frame_v1 *b,ma_comparison_v1 *out) {
+    if (!out || out->struct_size<sizeof(ma_comparison_v1) || out->abi_version!=MA_ABI_VERSION)
+        return MA_INVALID_ARGUMENT;
+    const ma_comparison_v1 empty{out->struct_size,out->abi_version,0,0,0,0,0,0,0,0};
+    *out=empty;
+    if (!ctx) return MA_INVALID_ARGUMENT;
+    if (ctx->cancelled.load()) return MA_CANCELLED;
+    ma_status s=ma_validate_frame(a); if(s!=MA_OK) return s;
+    s=ma_validate_frame(b); if(s!=MA_OK) return s;
+    if(a->width!=b->width || a->height!=b->height || a->colour_space!=b->colour_space)
+        return MA_INVALID_ARGUMENT;
+    const uint64_t count=static_cast<uint64_t>(a->width)*a->height;
+    if(count>MA_REFERENCE_MAX_PIXELS) return MA_UNSUPPORTED;
+    ma_comparison_v1 result=empty;
+    for(uint32_t y=0;y<a->height;++y){
+        if(ctx->cancelled.load())return MA_CANCELLED;
+        const auto* ar=a->data+static_cast<size_t>(y)*a->row_stride_bytes;
+        const auto* br=b->data+static_cast<size_t>(y)*b->row_stride_bytes;
+        for(uint32_t x=0;x<a->width;++x){
+            const unsigned av=ar[x],bv=br[x],diff=av>bv?av-bv:bv-av;
+            result.absolute_error_sum+=diff;
+            result.squared_error_sum+=diff*diff;
+            result.changed_pixels+=diff!=0;
+            result.first_zero+=av==0; result.first_full+=av==255;
+            result.second_zero+=bv==0; result.second_full+=bv==255;
+        }
+    }
+    if(ctx->cancelled.load())return MA_CANCELLED;
+    result.pixel_count=count; *out=result; return MA_OK;
+}
