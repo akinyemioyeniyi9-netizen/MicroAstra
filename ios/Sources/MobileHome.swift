@@ -49,6 +49,7 @@ private struct InstrumentView: View {
                 Text("Camera permission is needed only to preview and capture a standard photo. Originals are stored locally until you delete them.")
                 Text("Display zoom and optical resolution are not assessed. No scientific measurements.")
                 if instrument == .microscope { MicroscopeWorkspace(store:store) }
+                else { TelescopeWorkspace(store:store) }
                 Toggle("I will use this camera only for safe, non-solar observation.",isOn:$acknowledged)
                     .onChange(of:acknowledged){if !$0{camera.stop()}}
                 if !captureValidationEnabled { Text("Live camera access is restricted pending device and governance validation.") }
