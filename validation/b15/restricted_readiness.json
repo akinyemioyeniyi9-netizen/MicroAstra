@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "scope": "RESTRICTED_ENGINEERING_READINESS",
+  "baseline_merge": "abfc11da12bfa4e8d18c897bdfe09e7f389259e2",
+  "production_release_authorised": false,
+  "distribution_authorised": false,
+  "camera_activation_authorised": false,
+  "scientific_activation_authorised": false,
+  "final_stack_approved": false,
+  "oem_disclosure_authorised": false,
+  "additional_spend_authorised": false,
+  "platforms": [
+    {
+      "platform": "Android",
+      "candidate": "DEBUG_APK",
+      "physical_validation": "NOT_TESTED",
+      "production_ready": false,
+      "signing_distribution": "NOT_APPROVED"
+    },
+    {
+      "platform": "iOS",
+      "candidate": "UNSIGNED_SIMULATOR_APP",
+      "physical_validation": "NOT_TESTED",
+      "production_ready": false,
+      "signing_distribution": "NOT_APPROVED"
+    }
+  ],
+  "reviews": {
+    "accessibility": "NOT_TESTED_ON_DEVICE",
+    "dependency_licensing": "OUTSTANDING",
+    "security_privacy": "OUTSTANDING",
+    "regulatory_applicability": "OUTSTANDING",
+    "ip_disclosure": "OUTSTANDING",
+    "oem_readiness": "OUTSTANDING"
+  },
+  "release_claim": "Engineering prototype only; no physical or scientific acceptance."
+}

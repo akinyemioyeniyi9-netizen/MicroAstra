@@ -25,6 +25,8 @@ jobs:
       - run: ./build/portable_conformance
       - run: python3 validation/b14/check_pending_baseline.py
       - run: python3 -m unittest discover -s validation/b14 -p 'test_*.py'
+      - run: python3 validation/b15/check_restricted_readiness.py
+      - run: python3 -m unittest discover -s validation/b15 -p 'test_*.py'
   android-build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -53,6 +55,8 @@ jobs:
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
           "$RUNNER_TEMP/gradle-9.6.1/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:dependencies --configuration debugRuntimeClasspath
+      - name: Inspect restricted Android debug APK
+        run: python3 validation/b15/inspect_build.py android android/app/build/outputs/apk/debug/app-debug.apk
   ios-app:
     # Standard (free for public repositories) GitHub-hosted Intel macOS 15 image.
     # On 1 December 2026 every job targeting the arm64 macOS pool (macos-15 and
@@ -75,6 +79,8 @@ jobs:
       - name: Unsigned iOS simulator application build
         if: ${{ !cancelled() && steps.icons.outcome == 'success' }}
         run: xcodebuild -project ios/MicroAstra.xcodeproj -scheme MicroAstra -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ma-ios" CODE_SIGNING_ALLOWED=NO build
+      - name: Inspect restricted iOS simulator app
+        run: python3 validation/b15/inspect_build.py ios "$RUNNER_TEMP/ma-ios/Build/Products/Debug-iphonesimulator/MicroAstra.app"
   design-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
