@@ -59,3 +59,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+
+# Reproducible raster exports (regenerate using design/generate_icons.py)
+design/generated/
+ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
