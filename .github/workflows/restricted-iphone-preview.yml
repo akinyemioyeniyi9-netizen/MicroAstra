@@ -1,0 +1,60 @@
+name: Restricted iPhone personal preview
+on:
+  workflow_dispatch:
+    inputs:
+      recipient:
+        description: 'Your age PUBLIC recipient (age1...); NEVER a private key'
+        required: true
+        type: string
+      personal_only:
+        description: 'Confirm personal interface testing only; no scientific use or redistribution'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: restricted-iphone-preview
+  cancel-in-progress: false
+jobs:
+  package:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.personal_only && github.repository == 'akinyemioyeniyi9-netizen/MicroAstra' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate recipient and prepare encryption
+        env:
+          RECIPIENT: ${{ inputs.recipient }}
+        run: |
+          set -euo pipefail
+          [[ "$RECIPIENT" =~ ^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$ ]]
+          brew install age
+          age --version
+          printf 'recipient check' | age -r "$RECIPIENT" -o "$RUNNER_TEMP/recipient-check.age"
+          # Exercise the same encryption/decryption mechanism with a disposable key.
+          age-keygen -o "$RUNNER_TEMP/check.key"
+          check_recipient="$(age-keygen -y "$RUNNER_TEMP/check.key")"
+          printf 'preview check' | age -r "$check_recipient" -o "$RUNNER_TEMP/check.age"
+          test "$(age -d -i "$RUNNER_TEMP/check.key" "$RUNNER_TEMP/check.age")" = 'preview check'
+          rm -f "$RUNNER_TEMP/check.key" "$RUNNER_TEMP/check.age" "$RUNNER_TEMP/recipient-check.age"
+      - name: Build restricted device candidate
+        run: bash validation/b16/build_iphone.sh "$RUNNER_TEMP/ma-iphone"
+      - name: Encrypt the exact package for the supplied recipient
+        env:
+          RECIPIENT: ${{ inputs.recipient }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ma-encrypted"
+          age -r "$RECIPIENT" -o "$RUNNER_TEMP/ma-encrypted/MicroAstra.ipa.age" "$RUNNER_TEMP/ma-iphone/MicroAstra.ipa"
+          shasum -a 256 "$RUNNER_TEMP/ma-iphone/MicroAstra.ipa"
+          rm -rf "$RUNNER_TEMP/ma-iphone"
+      - name: Upload ciphertext only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: microastra-personal-encrypted-${{ github.sha }}
+          path: ${{ runner.temp }}/ma-encrypted/MicroAstra.ipa.age
+          if-no-files-found: error
+          retention-days: 1

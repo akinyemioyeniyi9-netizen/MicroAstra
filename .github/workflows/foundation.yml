@@ -26,6 +26,7 @@ jobs:
       - run: python3 validation/b14/check_pending_baseline.py
       - run: python3 -m unittest discover -s validation/b14 -p 'test_*.py'
       - run: python3 validation/b15/check_restricted_readiness.py
+      - run: python3 -m unittest discover -s validation/b16 -p 'test_*.py'
       - run: python3 -m unittest discover -s validation/b15 -p 'test_*.py'
   android-build:
     runs-on: ubuntu-latest
@@ -81,6 +82,8 @@ jobs:
         run: xcodebuild -project ios/MicroAstra.xcodeproj -scheme MicroAstra -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/ma-ios" CODE_SIGNING_ALLOWED=NO build
       - name: Inspect restricted iOS simulator app
         run: python3 validation/b15/inspect_build.py ios "$RUNNER_TEMP/ma-ios/Build/Products/Debug-iphonesimulator/MicroAstra.app"
+      - name: Build and inspect restricted iPhone IPA (no upload)
+        run: bash validation/b16/build_iphone.sh "$RUNNER_TEMP/ma-iphone"
   design-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
