@@ -12,10 +12,10 @@ final class NativeBufferContractTests:XCTestCase{
             try NativeBufferContract.withBorrowedPlane(b,width:3,height:2,rowStride:12,pixelStride:2,sampleBytes:2){XCTAssertEqual($0.count,18)}
         }
     }
-    func testInvalidExtent(){
+    func testInvalidExtent()throws{
         XCTAssertNil(NativeBufferContract.requiredBytes(width:3,height:2,rowStride:5,pixelStride:2,sampleBytes:2))
         XCTAssertNil(NativeBufferContract.requiredBytes(width:Int.max,height:2,rowStride:Int.max,pixelStride:2,sampleBytes:2))
-        Data(repeating:0,count:17).withUnsafeBytes{b in
+        try Data(repeating:0,count:17).withUnsafeBytes{b in
             XCTAssertThrowsError(try NativeBufferContract.withBorrowedPlane(b,width:3,height:2,rowStride:12,pixelStride:2,sampleBytes:2){_ in ()})
         }
     }
