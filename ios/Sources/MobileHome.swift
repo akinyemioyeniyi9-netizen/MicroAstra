@@ -3,7 +3,6 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
-private let validationEnabled = false // Requires explicit device/privacy/security gate approval before change.
 public struct FoundationView: View {
     @Environment(\.colorScheme) private var scheme
     private let store: ObservationStore
@@ -24,7 +23,7 @@ public struct FoundationView: View {
                     NavigationLink("Settings") {
                         List {
                             Text("Privacy: observations stay in the app. No account, upload or analytics.")
-                            Text(validationEnabled ? "Capture validation enabled" : "Camera access restricted")
+                            Text(captureValidationEnabled ? "Capture validation enabled" : "Camera access restricted")
                             Text("Engine interface v\(EngineBridge.abiVersion)")
                             Text("RAW, GPU, AI and scientific processing not enabled.")
                             Text("Use system appearance, text size and VoiceOver settings.")
@@ -50,8 +49,8 @@ private struct InstrumentView: View {
                 Text("Display zoom and optical resolution are not assessed. No scientific measurements.")
                 Toggle("I will use this camera only for safe, non-solar observation.",isOn:$acknowledged)
                     .onChange(of:acknowledged){if !$0{camera.stop()}}
-                if !validationEnabled { Text("Live camera access is restricted pending device and governance validation.") }
-                Button("Start camera"){camera.requestAndStart(allowed:validationEnabled && acknowledged && scene == .active)}.disabled(!validationEnabled || !acknowledged || scene != .active || camera.active || camera.starting).frame(minHeight:44)
+                if !captureValidationEnabled { Text("Live camera access is restricted pending device and governance validation.") }
+                Button("Start camera"){camera.requestAndStart(allowed:captureValidationEnabled && acknowledged && scene == .active)}.disabled(!captureValidationEnabled || !acknowledged || scene != .active || camera.active || camera.starting).frame(minHeight:44)
                 if camera.active { CameraPreview(session:camera.session).frame(minHeight:220,idealHeight:280,maxHeight:320).accessibilityLabel("Live standard camera preview")
                     Button("Stop camera"){camera.stop()}.frame(minHeight:44)
                 }

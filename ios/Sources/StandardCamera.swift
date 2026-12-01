@@ -2,6 +2,8 @@
 import AVFoundation
 import Foundation
 import Combine
+// Default builds must not open a camera until the applicable validation gates pass.
+let captureValidationEnabled = false
 // Session operations serialised on a dedicated queue; presentation state on main.
 final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelegate {
     let session=AVCaptureSession()
@@ -23,7 +25,7 @@ final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelega
     deinit{NotificationCenter.default.removeObserver(self)}
     @objc private func interrupted(_ note:Notification){DispatchQueue.main.async{[weak self] in self?.stop();self?.status="Camera interrupted. Reopen camera when available."}}
     func requestAndStart(allowed:Bool){
-        guard allowed, !starting, !active else{status="Camera access restricted or already starting.";return}
+        guard captureValidationEnabled, allowed, !starting, !active else{status="Camera access restricted or already starting.";return}
         starting=true
         generation+=1;let token=generation
         status="Checking camera permission…"
@@ -63,7 +65,7 @@ final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelega
         queue.async{[weak self] in self?.session.stopRunning()}
     }
     func capture(saved:@escaping(Data)->Void){
-        guard active,ready,pending==nil else{return}
+        guard captureValidationEnabled, active,ready,pending==nil else{return}
         pending=saved;ready=false;status="Capturing standard photo…"
         let token=generation
         guard output.availablePhotoCodecTypes.contains(.jpeg) else {pending=nil;ready=false;status="JPEG capture unsupported.";return}
@@ -71,7 +73,7 @@ final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelega
         requestID=settings.uniqueID
         queue.async{[weak self] in guard let self=self else{return};self.output.capturePhoto(with:settings,delegate:self)}
         DispatchQueue.main.asyncAfter(deadline:.now()+10){[weak self] in
-            guard let self=self,self.generation==token,self.pending != nil else{return}
+            guard let self=self,self.generation==token,self.requestID==settings.uniqueID,self.pending != nil else{return}
             self.stop();self.status="Capture timed out. Reopen camera."
         }
     }
