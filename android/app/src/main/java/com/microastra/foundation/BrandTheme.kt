@@ -32,7 +32,7 @@ data class BrandColors(
     val secondaryText: Color,
     val micro: Color,
     val cosmic: Color,
-    val ticks: Color,
+    val lens: Color,
     val star: Color,
     val hairline: Color,
 ) {
@@ -44,13 +44,13 @@ fun brandColors(dark: Boolean): BrandColors = if (dark) BrandColors(
     background = Color(BrandPalette.ABYSS), surface = Color(BrandPalette.VOID), elevated = Color(BrandPalette.NEBULA),
     text = Color(BrandPalette.LUMEN), secondaryText = Color(BrandPalette.HAZE),
     micro = Color(BrandPalette.MICRO_DARK), cosmic = Color(BrandPalette.COSMIC_DARK),
-    ticks = Color(BrandPalette.HAZE), star = Color(BrandPalette.LUMEN), hairline = Color(BrandPalette.HAIRLINE_DARK),
+    lens = Color(BrandPalette.LUMEN), star = Color(BrandPalette.LUMEN), hairline = Color(BrandPalette.HAIRLINE_DARK),
 ) else BrandColors(
     dark = false,
     background = Color(BrandPalette.MIST), surface = Color(BrandPalette.WHITE), elevated = Color(BrandPalette.WHITE),
     text = Color(BrandPalette.INK), secondaryText = Color(BrandPalette.SLATE),
     micro = Color(BrandPalette.MICRO_LIGHT), cosmic = Color(BrandPalette.COSMIC_LIGHT),
-    ticks = Color(BrandPalette.SLATE), star = Color(BrandPalette.INK), hairline = Color(BrandPalette.HAIRLINE_LIGHT),
+    lens = Color(BrandPalette.INK), star = Color(BrandPalette.COSMIC_LIGHT), hairline = Color(BrandPalette.HAIRLINE_LIGHT),
 )
 
 val LocalBrandColors = staticCompositionLocalOf { brandColors(true) }

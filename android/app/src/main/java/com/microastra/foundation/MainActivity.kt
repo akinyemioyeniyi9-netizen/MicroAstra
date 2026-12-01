@@ -122,7 +122,8 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
 }
 @Composable private fun HomeScreen(open:(String)->Unit){
     val colors=LocalBrandColors.current
-    val spin by rememberLoop(periodMs=24_000)
+    // A point of light runs cell -> lens -> star every 4 s; frozen off-path (hidden) when motion is reduced.
+    val travel by rememberLoop(periodMs=4_000,frozen=-1f)
     val breathe by rememberLoop(periodMs=5_000,frozen=0.5f)
     Box(Modifier.fillMaxSize()){
         DepthField()
@@ -130,9 +131,9 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
             BrandLockup(markSize=30.dp,fontSize=22.sp)
             Text("COMPUTATIONAL OPTICAL IMAGING",style=BrandLabel,color=colors.secondaryText)
             Box(Modifier.fillMaxWidth().height(260.dp).tilt3D(),contentAlignment=Alignment.Center){
-                Canvas(Modifier.size(220.dp).semantics{contentDescription="MicroAstra logo. Drag to tilt."}){
+                Canvas(Modifier.width(300.dp).height(180.dp).semantics{contentDescription="MicroAstra logo. Drag to tilt."}){
                     val glow=0.55f+0.35f*kotlin.math.sin(breathe*2f*Math.PI).toFloat()
-                    drawApertureStar(colors,glow=glow,spin=kotlin.math.sin(spin*2f*Math.PI).toFloat()*10f)
+                    drawFocalEye(colors,glow=glow,photon=if(travel<0f)-1f else travel*1.5f-0.25f)
                 }
             }
             Text("From the microscopic\nto the cosmic.",style=MaterialTheme.typography.displaySmall,color=colors.text)
@@ -182,7 +183,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
         Row(verticalAlignment=Alignment.CenterVertically){
             OutlinedButton(onClick=onBack,modifier=Modifier.heightIn(min=48.dp)){Text("‹  Back to Home")}
             Spacer(Modifier.weight(1f))
-            Canvas(Modifier.size(28.dp)){drawApertureStar(colors)}
+            Canvas(Modifier.width(44.dp).height(28.dp)){drawFocalEye(colors)}
         }
         Text(title.uppercase(),style=BrandLabel,color=colors.secondaryText)
         Text(title,style=MaterialTheme.typography.headlineMedium,color=colors.text,modifier=Modifier.semantics{heading()})

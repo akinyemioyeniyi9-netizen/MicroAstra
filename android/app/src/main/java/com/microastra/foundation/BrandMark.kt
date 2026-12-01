@@ -10,11 +10,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -34,71 +37,91 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Draws the Aperture Star mark. Every progress value runs 0..1; the defaults draw the finished mark.
- * [spin] adds an idle counter-rotation of the two arcs in degrees (decorative, disabled under reduced motion).
+ * Draws the Focal Eye mark: a cell, five rays, one lens and the star the rays focus on.
+ * Every progress value runs 0..1 and the defaults draw the finished mark, so the launch can play the light path in order.
+ * [glow] adds soft light behind the cell and star. [photon] in 0..1 draws a point of light travelling along the
+ * axis from cell to star (decorative idle motion; pass a negative value, or freeze it, when motion is reduced).
  */
-fun DrawScope.drawApertureStar(
+fun DrawScope.drawFocalEye(
     colors: BrandColors,
-    aperture: Float = 1f,
-    ticks: Float = 1f,
+    cell: Float = 1f,
+    near: Float = 1f,
+    lens: Float = 1f,
+    far: Float = 1f,
     star: Float = 1f,
     glow: Float = 0f,
-    spin: Float = 0f,
+    photon: Float = -1f,
 ) {
-    val u = size.minDimension / 100f
+    val g = BrandGeometry
+    // The mark is 100 units wide and 56 tall (y 22..78), so it fits square and wide canvases alike.
+    val u = minOf(size.width / 100f, size.height / 56f)
     val origin = Offset((size.width - 100f * u) / 2f, (size.height - 100f * u) / 2f)
-    fun p(angle: Float, radius: Float): Offset {
-        val a = Math.toRadians(angle.toDouble())
-        return origin + Offset((50f + radius * cos(a).toFloat()) * u, (50f + radius * sin(a).toFloat()) * u)
-    }
-    val center = origin + Offset(50f * u, 50f * u)
-    val ringTopLeft = origin + Offset((50f - BrandGeometry.RING_R) * u, (50f - BrandGeometry.RING_R) * u)
-    val ringSize = Size(BrandGeometry.RING_R * 2f * u, BrandGeometry.RING_R * 2f * u)
-    val stroke = Stroke(width = BrandGeometry.RING_W * u, cap = StrokeCap.Round)
+    fun p(x: Float, y: Float) = origin + Offset(x * u, y * u)
+    val cellC = p(g.CELL_X, g.AXIS_Y)
+    val starC = p(g.STAR_X, g.AXIS_Y)
 
     if (glow > 0f) {
-        drawCircle(
-            Brush.radialGradient(listOf(colors.cosmic.copy(alpha = 0.28f * glow), colors.micro.copy(alpha = 0.10f * glow), Color.Transparent), center, 48f * u),
-            radius = 48f * u, center = center,
-        )
+        drawCircle(Brush.radialGradient(listOf(colors.micro.copy(alpha = 0.35f * glow * cell), Color.Transparent), cellC, 14f * u), 14f * u, cellC)
+        drawCircle(Brush.radialGradient(listOf(colors.cosmic.copy(alpha = 0.45f * glow * star), Color.Transparent), starC, 16f * u), 16f * u, starC)
     }
-    // Aperture convergence: arcs swing in from opposite sides and grow to full sweep.
-    val swing = (1f - aperture) * 140f
-    val sweep = BrandGeometry.ARC_SWEEP * (0.35f + 0.65f * aperture)
-    val arcAlpha = aperture.coerceIn(0f, 1f)
-    if (arcAlpha > 0f) {
-        drawArc(colors.micro.copy(alpha = arcAlpha), BrandGeometry.MICRO_START - swing + spin, sweep, false, ringTopLeft, ringSize, style = stroke)
-        drawArc(colors.cosmic.copy(alpha = arcAlpha), BrandGeometry.COSMIC_START + swing - spin, sweep, false, ringTopLeft, ringSize, style = stroke)
+    // Lens glass: the overlap of two equal circles, opening vertically from the axis.
+    val lensPath = Path().apply {
+        val r = g.LENS_RADIUS
+        val off = r - g.LENS_T
+        val half = Math.toDegrees(kotlin.math.asin((g.LENS_H / r).toDouble())).toFloat()
+        val right = Rect(p(g.LENS_X - off - r, g.AXIS_Y - r), Size(2f * r * u, 2f * r * u))
+        val left = Rect(p(g.LENS_X + off - r, g.AXIS_Y - r), Size(2f * r * u, 2f * r * u))
+        arcTo(right, -half, 2f * half, forceMoveTo = true)
+        arcTo(left, 180f - half, 2f * half, forceMoveTo = false)
+        close()
     }
-    // Graduated scale: ticks appear one after another, small to large.
-    val tickStroke = BrandGeometry.TICK_W * u
-    BrandGeometry.TICK_ANGLES.forEachIndexed { i, angle ->
-        val local = ((ticks * 5f) - i).coerceIn(0f, 1f)
-        if (local > 0f) {
-            val length = BrandGeometry.TICK_LENGTHS[i] * local
-            drawLine(colors.ticks.copy(alpha = local), p(angle, BrandGeometry.TICK_OUTER), p(angle, BrandGeometry.TICK_OUTER - length), tickStroke, StrokeCap.Round)
+    val lensOpen = lens.coerceIn(0f, 1f)
+    if (lensOpen > 0f) {
+        scale(1f, lensOpen, p(g.LENS_X, g.AXIS_Y)) { drawPath(lensPath, colors.cosmic.copy(alpha = g.LENS_FILL * lensOpen)) }
+    }
+    // Rays grow from the cell to the lens, then from the lens to the focus.
+    val rayW = g.RAY_W * u
+    for (o in g.RAY_OFFSETS) {
+        val hit = p(g.LENS_X, g.AXIS_Y + o)
+        if (near > 0f) drawLine(colors.micro, cellC, lerp(cellC, hit, near.coerceIn(0f, 1f)), rayW, StrokeCap.Round)
+        if (far > 0f) drawLine(colors.cosmic, hit, lerp(hit, starC, far.coerceIn(0f, 1f)), rayW, StrokeCap.Round)
+    }
+    if (lensOpen > 0f) {
+        scale(1f, lensOpen, p(g.LENS_X, g.AXIS_Y)) {
+            drawPath(lensPath, colors.lens.copy(alpha = lensOpen), style = Stroke(g.LENS_W * u, join = StrokeJoin.Round))
         }
+    }
+    // Cell: membrane and nucleus, with a slight overshoot as it appears.
+    if (cell > 0f) {
+        val pop = cell * (if (cell < 1f) 1f + 0.2f * sin(cell * Math.PI).toFloat() else 1f)
+        drawCircle(colors.micro, g.CELL_R * u * pop, cellC, style = Stroke(g.CELL_W * u))
+        drawCircle(colors.micro, g.NUCLEUS_R * u * pop, cellC)
+    }
+    // Photon: a point of light running along the axis.
+    if (photon in 0f..1f && far >= 1f) {
+        val at = lerp(cellC, starC, photon)
+        val tint = if (photon < (g.LENS_X - g.CELL_X) / (g.STAR_X - g.CELL_X)) colors.micro else colors.cosmic
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), tint.copy(alpha = 0.5f), Color.Transparent), at, 3.2f * u), 3.2f * u, at)
     }
     // Focal star ignites with a slight overshoot.
     if (star > 0f) {
-        val overshoot = if (star < 1f) 1f + 0.18f * sin(star * Math.PI).toFloat() else 1f
-        scale(star * overshoot, center) {
-            val path = Path()
-            for (i in 0 until 8) {
-                val pt = p(-90f + i * 45f, if (i % 2 == 0) BrandGeometry.STAR_ARM else BrandGeometry.STAR_INNER)
-                if (i == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
-            }
-            path.close()
-            drawPath(path, colors.star.copy(alpha = star.coerceIn(0f, 1f)))
+        val s = star * (if (star < 1f) 1f + 0.25f * sin(star * Math.PI).toFloat() else 1f)
+        val path = Path()
+        val dirs = listOf(0f to -1f, 0.7071f to -0.7071f, 1f to 0f, 0.7071f to 0.7071f, 0f to 1f, -0.7071f to 0.7071f, -1f to 0f, -0.7071f to -0.7071f)
+        dirs.forEachIndexed { i, (dx, dy) ->
+            val r = (if (i % 2 == 0) g.STAR_ARM else g.STAR_INNER) * s
+            val pt = p(g.STAR_X + dx * r, g.AXIS_Y + dy * r)
+            if (i == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
         }
-        drawCircle(colors.micro.copy(alpha = star.coerceIn(0f, 1f)), BrandGeometry.DOT_R * u * star, p(BrandGeometry.DOT_ANGLE, BrandGeometry.RING_R))
+        path.close()
+        drawPath(path, colors.star.copy(alpha = star.coerceIn(0f, 1f)))
     }
 }
 
 @Composable
-fun ApertureStarMark(size: Dp, modifier: Modifier = Modifier, colors: BrandColors = LocalBrandColors.current, glow: Float = 0f, spin: Float = 0f) {
+fun FocalEyeMark(size: Dp, modifier: Modifier = Modifier, colors: BrandColors = LocalBrandColors.current, glow: Float = 0f) {
     Canvas(modifier.size(size).semantics { contentDescription = "MicroAstra logo" }) {
-        drawApertureStar(colors, glow = glow, spin = spin)
+        drawFocalEye(colors, glow = glow)
     }
 }
 
@@ -107,8 +130,8 @@ fun ApertureStarMark(size: Dp, modifier: Modifier = Modifier, colors: BrandColor
 fun BrandLockup(markSize: Dp = 32.dp, fontSize: TextUnit = 22.sp, modifier: Modifier = Modifier) {
     val colors = LocalBrandColors.current
     Row(modifier.clearAndSetSemantics { contentDescription = "MicroAstra" }, verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(markSize)) { drawApertureStar(colors) }
-        Spacer(Modifier.width(10.dp))
+        Canvas(Modifier.size(markSize)) { drawFocalEye(colors) }
+        Spacer(Modifier.width(8.dp))
         Text(
             buildAnnotatedString {
                 withStyle(SpanStyle(fontWeight = FontWeight.Light)) { append("Micro") }

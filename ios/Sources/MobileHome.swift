@@ -70,12 +70,13 @@ private struct HomeView: View {
                     BrandLockup(markSize: 30, fontSize: 22).accessibilityAddTraits(.isHeader)
                     Text("COMPUTATIONAL OPTICAL IMAGING").font(.brandLabel).kerning(1.2).foregroundColor(colors.secondaryText)
                     TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduced)) { timeline in
-                        let spin = sin(loopPhase(timeline.date, period: 24, reduced: reduced) * 2 * .pi) * 10
+                        // A point of light runs cell -> lens -> star every 4 s; hidden when motion is reduced.
+                        let travel = reduced ? -1 : loopPhase(timeline.date, period: 4, reduced: false) * 1.5 - 0.25
                         let glow = 0.55 + 0.35 * sin(loopPhase(timeline.date, period: 5, reduced: reduced, frozen: 0.5) * 2 * .pi)
                         Canvas { ctx, size in
-                            drawApertureStar(&ctx, in: CGRect(origin: .zero, size: size), colors: colors, ApertureStarParams(glow: glow, spin: spin))
+                            drawFocalEye(&ctx, in: CGRect(origin: .zero, size: size), colors: colors, FocalEyeParams(glow: glow, photon: travel))
                         }
-                        .frame(width: 220, height: 220)
+                        .frame(width: 300, height: 180)
                     }
                     .frame(maxWidth: .infinity).frame(height: 260)
                     .tilt3D()

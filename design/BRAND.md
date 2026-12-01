@@ -1,29 +1,33 @@
 # MicroAstra brand guide
 
-Version 1.0.0 candidate, 1 December 2026. Awaiting Sponsor approval. Not trademark-cleared.
+Version 2.0.0, 1 December 2026. Logo direction "Focal Eye" chosen by the Sponsor (OA) on 1 December 2026. Not trademark-cleared.
 
 ## Idea
 
-MicroAstra has two equal instruments, Microscope and Telescope, and one honest laboratory between them. The identity is built from what both instruments share: an **aperture**, a **focal point** and a **scale**.
+MicroAstra turns an ordinary phone camera, with no attachments, into a microscope and a telescope. Both instruments are the same thing: one lens bringing light to focus. The identity draws exactly that.
 
-## The mark: Aperture Star
+## The mark: Focal Eye
 
-![Aperture Star](logo/aperture-star-icon.svg)
+![Focal Eye](logo/focal-eye-icon.svg)
 
-* **Two opposing aperture arcs** share one ring. The teal Micro arc and the violet Cosmic arc are the same length and rotationally symmetric, so neither instrument dominates.
-* **A graduated scale** of five ticks grows inside the Micro arc, from small to large: the journey from the microscopic to the cosmic.
-* **A focal star** (a concave four-point sparkle) marks the optical centre.
-* **A particle dot** rests in the lower-right gap: the smallest observable thing, and the way in.
+The mark is the ray diagram of a single lens.
 
-Geometry lives on a 100-unit grid in `brand_geometry.py`. Clear space is 12 units on every side. Minimum size is 24 px (16 px for the monochrome mark, where the ticks may be dropped).
+* **A cell** (membrane and nucleus) on the near side, in Micro teal: the microscopic.
+* **Five rays** leave the cell and meet **one biconvex lens**, drawn as the overlap of two equal circles, with tinted glass.
+* The rays leave the lens in Cosmic violet and **come to focus on a four-point star** on the far side: the cosmic.
+* Read as a whole, the outline is also an eye: the phone looking both ways.
 
-Variants: dark (on Abyss), light (on Mist), monochrome (single colour, used for the Android 13+ themed icon), and app icon (on Abyss with a soft Nebula glow).
+Line: **One lens · two worlds.**
 
-Do not recolour one arc only, rotate the mark, outline it, add effects to the static mark, or put it on a busy photograph.
+Geometry lives on a 100-unit grid in `brand_geometry.py` (the mark itself is 100 x 56 units). Clear space is the cell diameter (10 units) on every side. Minimum size is 32 px wide; below that use the app icon, where the cell and star glows carry the shape.
+
+Variants: dark (on Abyss), light (on Mist, ink lens edge, violet star), monochrome (single colour, used for the Android 13+ themed icon), and app icon (on Abyss with a Nebula glow and soft light behind the cell and star).
+
+Do not rotate or mirror the mark (light always travels from the cell to the star, left to right), recolour the near and far rays the same, remove the lens, add extra rays, or put it on a busy photograph.
 
 ## Wordmark
 
-`Micro` in the system font at Light weight, `Astra` at Bold, tracking +0.5. The weight shift says the same thing as the scale ticks: small to large. The lockup places the mark at 1x cap-height spacing to the left. Use the platform font (SF Pro on iOS, Roboto on Android); no font files are bundled.
+`Micro` in the system font at Light weight, `Astra` at Bold, tracking +0.5. The weight shift says the same thing as the mark: small to large. The lockup places the mark at 1x cap-height spacing to the left. Use the platform font (SF Pro on iOS, Roboto on Android); no font files are bundled.
 
 ## Colour
 
@@ -32,15 +36,15 @@ Do not recolour one arc only, rotate the mark, outline it, add effects to the st
 | Abyss | `#07090F` | Dark background, launch, app icon |
 | Void | `#10131C` | Dark surface |
 | Nebula | `#181C29` | Dark elevated / glass panels |
-| Lumen | `#EEF1F7` | Text and focal star on dark |
-| Haze | `#A9B1C3` | Secondary text and scale ticks on dark |
-| Micro (dark / light) | `#45E0C8` / `#00786B` | Microscope accent, primary actions |
-| Cosmic (dark / light) | `#A99BFF` / `#5B45D6` | Telescope accent, secondary actions |
+| Lumen | `#EEF1F7` | Text, lens edge and focal star on dark |
+| Haze | `#A9B1C3` | Secondary text on dark |
+| Micro (dark / light) | `#45E0C8` / `#00786B` | Cell and near rays; Microscope accent, primary actions |
+| Cosmic (dark / light) | `#A99BFF` / `#5B45D6` | Far rays, lens glass, star on light; Telescope accent |
 | Mist | `#F6F7FB` | Light background |
 | Ink | `#0B0E16` | Text on light |
 | Slate | `#525A6B` | Secondary text on light |
 
-Every text pairing the apps use is at least 4.5:1 (WCAG AA), checked by `check_design.py`. The Aperture gradient (Micro to Cosmic) is for borders, glows and motion only, never behind body text. Semantic success, caution, error and information colours are unchanged from the earlier token set.
+Every text pairing the apps use is at least 4.5:1 (WCAG AA), checked by `check_design.py`. The light-path gradient (Micro to Cosmic) is for borders, glows and motion only, never behind body text. Semantic success, caution, error and information colours are unchanged from the earlier token set.
 
 ## Typography
 
@@ -48,7 +52,7 @@ Display 34 Light (-0.5 tracking), Title 22 Semibold, Body 16 Regular, Label 13 S
 
 ## Shape and surfaces
 
-Radius 10 (controls), 16 (buttons), 20 (panels), 28 (sheets). Panels are "glass": a translucent elevated surface with a 1 px hairline; instrument cards use an Aperture-gradient hairline. Touch targets are at least 48 dp (Android) and 44 pt (iOS).
+Radius 10 (controls), 16 (buttons), 20 (panels), 28 (sheets). Panels are "glass": a translucent elevated surface with a 1 px hairline; instrument cards use a light-path gradient hairline. Touch targets are at least 48 dp (Android) and 44 pt (iOS).
 
 ## Motion
 
@@ -56,27 +60,28 @@ Motion explains structure, it does not decorate data.
 
 | Motion | What it does | Duration |
 | --- | --- | --- |
-| Aperture convergence | Arcs swing in from opposite sides and close to full sweep | 900 ms |
-| Graduated scale | Ticks appear one after another, small to large | 500 ms |
-| Star ignition | Focal star scales in with an 18 % overshoot and a soft glow | 600 ms |
-| Optical sweep | A light band passes over the mark and wordmark | 1100 ms |
+| Cell | The cell appears with a 20 % overshoot and a soft teal glow | 400 ms |
+| Rays | Five rays grow from the cell to the lens | 500 ms |
+| Lens | The lens opens vertically from the axis | 450 ms |
+| Focus | The rays grow from the lens and meet at the focus | 650 ms |
+| Star ignition | The star scales in with a 25 % overshoot and a violet glow | 450 ms |
 | Scale-shift transition | Going deeper zooms in (0.92 to 1), returning zooms out | 420 ms |
 | Press feedback | Cards scale to 0.97 with a spring, plus a light haptic tick | spring |
-| Idle | Arcs counter-rotate ±10°, star glow breathes, depth field drifts | 24 s / 5 s / 60 s loops |
+| Idle | A point of light travels from the cell through the lens to the star, the glows breathe, the depth field drifts | 4 s / 5 s / 60 s loops |
 | 3D tilt | Drag the hero mark to tilt it in perspective; it springs back | spring |
 
-The full launch is 2.2 s and can be skipped by tapping anywhere or the Skip button.
+The full launch follows the light in that order, then the wordmark settles in with "One lens · two worlds". It is 2.2 s and can be skipped by tapping anywhere or the Skip button.
 
 **Reduced motion.** There is no in-app switch. When the phone's own setting is on (iOS Reduce Motion, Android Remove animations), the launch sequence is not shown, loops freeze on a still frame, tilt is disabled and screens switch without zoom.
 
 ## Launch
 
-1. The operating system shows the static launch: Abyss with the centred mark (Android 12+ animates the arcs converging and the star igniting in its system splash).
+1. The operating system shows the static launch: Abyss with the centred mark (Android 12+ plays the light path in under a second in its system splash: cell, rays, lens, focus, star).
 2. The app takes over on the same Abyss background with the full launch sequence, so there is no flash.
 3. Home fades in.
 
 ## Integrity rules for visuals
 
 * The depth field, halo, glyphs and launch graphics are abstract brand graphics. They are never presented as observations, captured detail, reference imagery or results, and they are hidden from screen readers.
-* No scientific or medical claims in brand copy. "From the microscopic to the cosmic" is a brand line, not a capability statement.
+* No scientific or medical claims in brand copy. "One lens · two worlds" and "From the microscopic to the cosmic" are brand lines, not capability statements. The mark is a simplified diagram, not an optical specification of any phone.
 * Safety copy (never point at the Sun) keeps a high-contrast caution style and is never animated.

@@ -16,7 +16,7 @@ extension Color {
 
 struct BrandColors {
     let dark: Bool
-    let background, surface, elevated, text, secondaryText, micro, cosmic, ticks, star, hairline: Color
+    let background, surface, elevated, text, secondaryText, micro, cosmic, lens, star, hairline: Color
 
     static func resolve(_ scheme: ColorScheme) -> BrandColors { scheme == .dark ? .darkSet : .lightSet }
 
@@ -25,13 +25,13 @@ struct BrandColors {
         background: Color(brandHex: BrandPalette.abyss), surface: Color(brandHex: BrandPalette.void), elevated: Color(brandHex: BrandPalette.nebula),
         text: Color(brandHex: BrandPalette.lumen), secondaryText: Color(brandHex: BrandPalette.haze),
         micro: Color(brandHex: BrandPalette.microDark), cosmic: Color(brandHex: BrandPalette.cosmicDark),
-        ticks: Color(brandHex: BrandPalette.haze), star: Color(brandHex: BrandPalette.lumen), hairline: Color(brandHex: BrandPalette.hairlineDark))
+        lens: Color(brandHex: BrandPalette.lumen), star: Color(brandHex: BrandPalette.lumen), hairline: Color(brandHex: BrandPalette.hairlineDark))
     static let lightSet = BrandColors(
         dark: false,
         background: Color(brandHex: BrandPalette.mist), surface: Color(brandHex: BrandPalette.white), elevated: Color(brandHex: BrandPalette.white),
         text: Color(brandHex: BrandPalette.ink), secondaryText: Color(brandHex: BrandPalette.slate),
         micro: Color(brandHex: BrandPalette.microLight), cosmic: Color(brandHex: BrandPalette.cosmicLight),
-        ticks: Color(brandHex: BrandPalette.slate), star: Color(brandHex: BrandPalette.ink), hairline: Color(brandHex: BrandPalette.hairlineLight))
+        lens: Color(brandHex: BrandPalette.ink), star: Color(brandHex: BrandPalette.cosmicLight), hairline: Color(brandHex: BrandPalette.hairlineLight))
 }
 
 private struct BrandReduceMotionKey: EnvironmentKey { static let defaultValue = false }
@@ -47,77 +47,86 @@ extension Font {
     static let brandLabel = Font.system(size: 13, weight: .semibold)
 }
 
-// MARK: - Aperture Star mark
+// MARK: - Focal Eye mark
 
-struct ApertureStarParams {
-    var aperture = 1.0, ticks = 1.0, star = 1.0, glow = 0.0, spin = 0.0
+struct FocalEyeParams {
+    var cell = 1.0, near = 1.0, lens = 1.0, far = 1.0, star = 1.0, glow = 0.0
+    /// 0...1 draws a point of light travelling along the axis from cell to star; outside that range nothing is drawn.
+    var photon = -1.0
 }
 
-/// Draws the Aperture Star into a square region of a Canvas context. Mirrors Android drawApertureStar.
-func drawApertureStar(_ ctx: inout GraphicsContext, in rect: CGRect, colors: BrandColors, _ p: ApertureStarParams = .init()) {
-    let u = min(rect.width, rect.height) / 100
+/// Draws the Focal Eye (cell, five rays, one lens, focal star) into a Canvas context. Mirrors Android drawFocalEye.
+/// The mark is 100 units wide and 56 tall, so it fits square and wide regions alike.
+func drawFocalEye(_ ctx: inout GraphicsContext, in rect: CGRect, colors: BrandColors, _ p: FocalEyeParams = .init()) {
+    typealias G = BrandGeometry
+    let u = min(rect.width / 100, rect.height / 56)
     let origin = CGPoint(x: rect.midX - 50 * u, y: rect.midY - 50 * u)
-    func pt(_ angle: Double, _ radius: Double) -> CGPoint {
-        let a = angle * .pi / 180
-        return CGPoint(x: origin.x + (50 + radius * cos(a)) * u, y: origin.y + (50 + radius * sin(a)) * u)
-    }
-    let center = CGPoint(x: origin.x + 50 * u, y: origin.y + 50 * u)
+    func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: origin.x + x * u, y: origin.y + y * u) }
+    func mix(_ a: CGPoint, _ b: CGPoint, _ t: Double) -> CGPoint { CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t) }
+    func disc(_ c: CGPoint, _ r: Double) -> Path { Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r)) }
+    func clamp(_ v: Double) -> Double { min(max(v, 0), 1) }
+    let cellC = pt(G.cellX, G.axisY), starC = pt(G.starX, G.axisY), lensC = pt(G.lensX, G.axisY)
 
     if p.glow > 0 {
-        let r = 48 * u
-        ctx.fill(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)),
-                 with: .radialGradient(Gradient(colors: [colors.cosmic.opacity(0.28 * p.glow), colors.micro.opacity(0.10 * p.glow), .clear]),
-                                       center: center, startRadius: 0, endRadius: r))
+        ctx.fill(disc(cellC, 14 * u), with: .radialGradient(Gradient(colors: [colors.micro.opacity(0.35 * p.glow * p.cell), .clear]), center: cellC, startRadius: 0, endRadius: 14 * u))
+        ctx.fill(disc(starC, 16 * u), with: .radialGradient(Gradient(colors: [colors.cosmic.opacity(0.45 * p.glow * p.star), .clear]), center: starC, startRadius: 0, endRadius: 16 * u))
     }
-    let swing = (1 - p.aperture) * 140
-    let sweep = BrandGeometry.arcSweep * (0.35 + 0.65 * p.aperture)
-    let ring = StrokeStyle(lineWidth: BrandGeometry.ringWidth * u, lineCap: .round)
-    func arc(_ start: Double) -> Path {
-        var path = Path()
-        // y-down space: clockwise:false draws visually clockwise, matching Android drawArc.
-        path.addArc(center: center, radius: BrandGeometry.ringRadius * u,
-                    startAngle: .degrees(start), endAngle: .degrees(start + sweep), clockwise: false)
-        return path
+    // Lens glass: the overlap of two equal circles, opening vertically from the axis.
+    let r = G.lensRadius, off = r - G.lensHalfThickness
+    let half = asin(G.lensHalfHeight / r) * 180 / .pi
+    var lensPath = Path()
+    lensPath.addArc(center: pt(G.lensX - off, G.axisY), radius: r * u, startAngle: .degrees(-half), endAngle: .degrees(half), clockwise: false)
+    lensPath.addArc(center: pt(G.lensX + off, G.axisY), radius: r * u, startAngle: .degrees(180 - half), endAngle: .degrees(180 + half), clockwise: false)
+    lensPath.closeSubpath()
+    let open = clamp(p.lens)
+    let squash = CGAffineTransform(translationX: 0, y: lensC.y).scaledBy(x: 1, y: max(open, 0.0001)).translatedBy(x: 0, y: -lensC.y)
+    if open > 0 { ctx.fill(lensPath.applying(squash), with: .color(colors.cosmic.opacity(G.lensFill * open))) }
+    // Rays grow from the cell to the lens, then from the lens to the focus.
+    let ray = StrokeStyle(lineWidth: G.rayWidth * u, lineCap: .round)
+    for o in G.rayOffsets {
+        let hit = pt(G.lensX, G.axisY + o)
+        if p.near > 0 { var l = Path(); l.move(to: cellC); l.addLine(to: mix(cellC, hit, clamp(p.near))); ctx.stroke(l, with: .color(colors.micro), style: ray) }
+        if p.far > 0 { var l = Path(); l.move(to: hit); l.addLine(to: mix(hit, starC, clamp(p.far))); ctx.stroke(l, with: .color(colors.cosmic), style: ray) }
     }
-    if p.aperture > 0 {
-        ctx.stroke(arc(BrandGeometry.microStart - swing + p.spin), with: .color(colors.micro.opacity(p.aperture)), style: ring)
-        ctx.stroke(arc(BrandGeometry.cosmicStart + swing - p.spin), with: .color(colors.cosmic.opacity(p.aperture)), style: ring)
+    if open > 0 { ctx.stroke(lensPath.applying(squash), with: .color(colors.lens.opacity(open)), style: StrokeStyle(lineWidth: G.lensWidth * u, lineJoin: .round)) }
+    // Cell: membrane and nucleus, with a slight overshoot as it appears.
+    if p.cell > 0 {
+        let pop = p.cell * (p.cell < 1 ? 1 + 0.2 * sin(p.cell * .pi) : 1)
+        ctx.stroke(disc(cellC, G.cellRadius * u * pop), with: .color(colors.micro), lineWidth: G.cellWidth * u)
+        ctx.fill(disc(cellC, G.nucleusRadius * u * pop), with: .color(colors.micro))
     }
-    for (i, angle) in BrandGeometry.tickAngles.enumerated() {
-        let local = min(max(p.ticks * 5 - Double(i), 0), 1)
-        guard local > 0 else { continue }
-        var tick = Path()
-        tick.move(to: pt(angle, BrandGeometry.tickOuter))
-        tick.addLine(to: pt(angle, BrandGeometry.tickOuter - BrandGeometry.tickLengths[i] * local))
-        ctx.stroke(tick, with: .color(colors.ticks.opacity(local)), style: StrokeStyle(lineWidth: BrandGeometry.tickWidth * u, lineCap: .round))
+    // Photon: a point of light running along the axis.
+    if p.photon >= 0 && p.photon <= 1 && p.far >= 1 {
+        let at = mix(cellC, starC, p.photon)
+        let tint = p.photon < (G.lensX - G.cellX) / (G.starX - G.cellX) ? colors.micro : colors.cosmic
+        ctx.fill(disc(at, 3.2 * u), with: .radialGradient(Gradient(colors: [.white.opacity(0.9), tint.opacity(0.5), .clear]), center: at, startRadius: 0, endRadius: 3.2 * u))
     }
+    // Focal star ignites with a slight overshoot.
     if p.star > 0 {
-        let overshoot = p.star < 1 ? 1 + 0.18 * sin(p.star * .pi) : 1
-        let s = p.star * overshoot
+        let s = p.star * (p.star < 1 ? 1 + 0.25 * sin(p.star * .pi) : 1)
+        let dirs: [(Double, Double)] = [(0, -1), (0.7071, -0.7071), (1, 0), (0.7071, 0.7071), (0, 1), (-0.7071, 0.7071), (-1, 0), (-0.7071, -0.7071)]
         var star = Path()
-        for i in 0..<8 {
-            let base = pt(-90 + Double(i) * 45, i % 2 == 0 ? BrandGeometry.starArm : BrandGeometry.starInner)
-            let scaled = CGPoint(x: center.x + (base.x - center.x) * s, y: center.y + (base.y - center.y) * s)
-            if i == 0 { star.move(to: scaled) } else { star.addLine(to: scaled) }
+        for (i, d) in dirs.enumerated() {
+            let rr = (i % 2 == 0 ? G.starArm : G.starInner) * s
+            let q = pt(G.starX + d.0 * rr, G.axisY + d.1 * rr)
+            if i == 0 { star.move(to: q) } else { star.addLine(to: q) }
         }
         star.closeSubpath()
-        ctx.fill(star, with: .color(colors.star.opacity(min(p.star, 1))))
-        let d = pt(BrandGeometry.dotAngle, BrandGeometry.ringRadius)
-        let r = BrandGeometry.dotRadius * u * p.star
-        ctx.fill(Path(ellipseIn: CGRect(x: d.x - r, y: d.y - r, width: 2 * r, height: 2 * r)), with: .color(colors.micro.opacity(min(p.star, 1))))
+        ctx.fill(star, with: .color(colors.star.opacity(clamp(p.star))))
     }
 }
 
-struct ApertureStarMark: View {
-    var size: CGFloat
-    var params = ApertureStarParams()
+struct FocalEyeMark: View {
+    var width: CGFloat
+    var height: CGFloat
+    var params = FocalEyeParams()
     @Environment(\.colorScheme) var scheme
     var body: some View {
         let colors = BrandColors.resolve(scheme)
         Canvas { ctx, canvasSize in
-            drawApertureStar(&ctx, in: CGRect(origin: .zero, size: canvasSize), colors: colors, params)
+            drawFocalEye(&ctx, in: CGRect(origin: .zero, size: canvasSize), colors: colors, params)
         }
-        .frame(width: size, height: size)
+        .frame(width: width, height: height)
         .accessibilityElement()
         .accessibilityLabel("MicroAstra logo")
     }
@@ -130,8 +139,8 @@ struct BrandLockup: View {
     @Environment(\.colorScheme) var scheme
     var body: some View {
         let colors = BrandColors.resolve(scheme)
-        HStack(spacing: 10) {
-            ApertureStarMark(size: markSize)
+        HStack(spacing: 8) {
+            FocalEyeMark(width: markSize * 1.5, height: markSize)
             (Text("Micro").fontWeight(.light) + Text("Astra").fontWeight(.bold))
                 .font(.system(size: fontSize)).kerning(0.5).foregroundColor(colors.text)
         }
@@ -357,7 +366,7 @@ func drawTelescopeGlyph(_ ctx: inout GraphicsContext, size: CGSize, color: Color
 
 // MARK: - Launch sequence
 
-/// Animated launch: aperture convergence -> graduated scale -> focal-star ignition -> optical sweep -> wordmark.
+/// Animated launch that follows the light: cell -> rays reach the lens -> lens forms -> rays focus -> star ignites -> wordmark.
 /// The static system launch screen (LaunchBackground + LaunchMark) hands over on the same Abyss background.
 /// Tap anywhere or "Skip" to continue. Never shown when motion is reduced.
 struct LaunchSequenceView: View {
@@ -374,22 +383,19 @@ struct LaunchSequenceView: View {
                 colors.background.ignoresSafeArea()
                 DepthField(intensity: f.wordmark * 0.8, forceDark: true).ignoresSafeArea()
                 VStack(spacing: 0) {
-                    ZStack {
-                        Canvas { ctx, size in
-                            drawApertureStar(&ctx, in: CGRect(origin: .zero, size: size), colors: colors,
-                                             ApertureStarParams(aperture: f.aperture, ticks: f.ticks, star: f.star, glow: f.star))
-                        }
-                        if f.sweep > 0.001 && f.sweep < 0.999 { OpticalSweep(position: f.sweep, highlight: .white.opacity(0.35)).blendMode(.plusLighter) }
+                    Canvas { ctx, size in
+                        drawFocalEye(&ctx, in: CGRect(origin: .zero, size: size), colors: colors,
+                                     FocalEyeParams(cell: f.cell, near: f.near, lens: f.lens, far: f.far, star: f.star, glow: max(f.cell * 0.6, f.star)))
                     }
-                    .frame(width: 168, height: 168)
-                    .scaleEffect(1.25 - 0.25 * f.aperture)
+                    .frame(width: 300, height: 168)
+                    .scaleEffect(1.12 - 0.12 * f.lens)
                     Spacer().frame(height: 28)
                     (Text("Micro").fontWeight(.light) + Text("Astra").fontWeight(.bold))
                         .font(.system(size: 36)).kerning(1).foregroundColor(colors.text)
-                        .overlay(Group { if f.sweep > 0.001 && f.sweep < 0.999 { OpticalSweep(position: f.sweep, highlight: colors.micro.opacity(0.55)).blendMode(.plusLighter) } })
+                        .scaleEffect(x: 1.04 - 0.04 * f.wordmark, y: 1)
                         .opacity(f.wordmark).offset(y: (1 - f.wordmark) * 24)
                     Spacer().frame(height: 10)
-                    Text("FROM THE MICROSCOPIC TO THE COSMIC").font(.brandLabel).kerning(1.2).foregroundColor(colors.secondaryText)
+                    Text("ONE LENS · TWO WORLDS").font(.brandLabel).kerning(1.2).foregroundColor(colors.secondaryText)
                         .opacity(min(max(f.wordmark * 1.4 - 0.4, 0), 1))
                 }
                 VStack {
@@ -401,7 +407,7 @@ struct LaunchSequenceView: View {
         .contentShape(Rectangle())
         .onTapGesture { finish() }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("MicroAstra. From the microscopic to the cosmic.")
+        .accessibilityLabel("MicroAstra. One lens, two worlds.")
         .onAppear { start = Date() }
         .task {
             try? await Task.sleep(nanoseconds: UInt64(BrandMotion.launchTotalMs * 1_000_000))

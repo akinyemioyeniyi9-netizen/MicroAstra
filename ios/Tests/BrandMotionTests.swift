@@ -11,9 +11,9 @@ final class BrandMotionTests: XCTestCase {
 
     func testLaunchStartsEmptyAndEndsComplete() {
         let start = LaunchTimeline.frame(elapsedMs: 0)
-        XCTAssertEqual(start.aperture, 0); XCTAssertEqual(start.star, 0); XCTAssertEqual(start.wordmark, 0)
+        XCTAssertEqual(start.cell, 0); XCTAssertEqual(start.near, 0); XCTAssertEqual(start.star, 0); XCTAssertEqual(start.wordmark, 0)
         let end = LaunchTimeline.complete
-        XCTAssertEqual(end, LaunchFrame(aperture: 1, ticks: 1, star: 1, sweep: 1, wordmark: 1))
+        XCTAssertEqual(end, LaunchFrame(cell: 1, near: 1, lens: 1, far: 1, star: 1, wordmark: 1))
         XCTAssertEqual(LaunchTimeline.frame(elapsedMs: 1e9), end)
         XCTAssertEqual(LaunchTimeline.frame(elapsedMs: -5), start)
         XCTAssertEqual(LaunchTimeline.frame(elapsedMs: .nan), start)
@@ -23,13 +23,22 @@ final class BrandMotionTests: XCTestCase {
         var previous = LaunchTimeline.frame(elapsedMs: 0)
         for t in stride(from: 0.0, through: BrandMotion.launchTotalMs, by: 50) {
             let f = LaunchTimeline.frame(elapsedMs: t)
-            XCTAssertTrue(f.aperture >= previous.aperture && f.ticks >= previous.ticks && f.star >= previous.star && f.wordmark >= previous.wordmark)
+            XCTAssertTrue(f.cell >= previous.cell && f.near >= previous.near && f.lens >= previous.lens && f.far >= previous.far && f.star >= previous.star && f.wordmark >= previous.wordmark)
             previous = f
         }
     }
 
-    func testAndroidAndIOSShareGeometry() {
-        XCTAssertEqual(BrandGeometry.tickAngles.count, BrandGeometry.tickLengths.count)
-        XCTAssertEqual(BrandGeometry.microStart + 180, BrandGeometry.cosmicStart)
+    func testLightReachesTheLensBeforeFocusing() {
+        for t in stride(from: 0.0, through: BrandMotion.launchTotalMs, by: 25) {
+            let f = LaunchTimeline.frame(elapsedMs: t)
+            if f.far > 0 { XCTAssertGreaterThan(f.near, 0) }
+            if f.star > 0 { XCTAssertGreaterThan(f.far, 0) }
+        }
+    }
+
+    func testLensFacesMeetAtTheTips() {
+        let off = BrandGeometry.lensRadius - BrandGeometry.lensHalfThickness
+        XCTAssertEqual(BrandGeometry.lensRadius * BrandGeometry.lensRadius, off * off + BrandGeometry.lensHalfHeight * BrandGeometry.lensHalfHeight, accuracy: 1e-9)
+        XCTAssertEqual(BrandGeometry.rayOffsets.count, 5)
     }
 }

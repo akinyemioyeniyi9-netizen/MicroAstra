@@ -19,29 +19,34 @@ public enum BrandPalette {
     public static let hairlineLight: UInt32 = 0xDDE1EA
 }
 
-/// Mark geometry on a 100-unit grid; mirrors design/brand_geometry.py.
+/// Focal Eye mark geometry on a 100-unit grid; mirrors design/brand_geometry.py.
 public enum BrandGeometry {
-    public static let ringRadius = 34.0
-    public static let ringWidth = 8.0
-    public static let microStart = 100.0
-    public static let cosmicStart = 280.0
-    public static let arcSweep = 130.0
-    public static let tickAngles: [Double] = [120, 140, 160, 180, 200]
-    public static let tickLengths: [Double] = [2.5, 3.5, 4.5, 5.5, 6.5]
-    public static let tickOuter = 27.0
-    public static let tickWidth = 2.2
-    public static let starArm = 17.0
-    public static let starInner = 3.2
-    public static let dotAngle = 75.0
-    public static let dotRadius = 3.6
+    public static let axisY = 50.0
+    public static let cellX = 14.0
+    public static let cellRadius = 5.0
+    public static let cellWidth = 2.0
+    public static let nucleusRadius = 2.0
+    public static let lensX = 41.0
+    public static let lensHalfHeight = 26.0
+    public static let lensHalfThickness = 6.5
+    public static let lensWidth = 2.4
+    public static let lensFill = 0.22
+    public static let starX = 85.0
+    public static let starArm = 9.0
+    public static let starInner = 2.2
+    public static let rayWidth = 1.6
+    public static let rayOffsets: [Double] = [-22, -10, 0, 10, 22]
+    /// Radius of each lens face (the lens is the overlap of two equal circles).
+    public static let lensRadius = (lensHalfHeight * lensHalfHeight + lensHalfThickness * lensHalfThickness) / (2 * lensHalfThickness)
 }
 
 public enum BrandMotion {
     public static let launchTotalMs = 2200.0
-    public static let apertureConvergeMs = 900.0
-    public static let scaleTicksMs = 500.0
-    public static let starIgniteMs = 600.0
-    public static let opticalSweepMs = 1100.0
+    public static let cellMs = 400.0
+    public static let raysMs = 500.0
+    public static let lensMs = 450.0
+    public static let focusMs = 650.0
+    public static let starIgniteMs = 450.0
     public static let screenTransitionMs = 420.0
     public static let pressScale = 0.97
 }
@@ -55,14 +60,16 @@ public enum MotionPolicy {
 }
 
 /// Launch choreography as pure functions of elapsed time, shared by the SwiftUI renderer and tests.
+/// The light travels in order: cell appears, rays reach the lens, the lens forms, rays focus, the star ignites.
 public struct LaunchFrame: Equatable {
-    public let aperture: Double
-    public let ticks: Double
+    public let cell: Double
+    public let near: Double
+    public let lens: Double
+    public let far: Double
     public let star: Double
-    public let sweep: Double
     public let wordmark: Double
-    public init(aperture: Double, ticks: Double, star: Double, sweep: Double, wordmark: Double) {
-        self.aperture = aperture; self.ticks = ticks; self.star = star; self.sweep = sweep; self.wordmark = wordmark
+    public init(cell: Double, near: Double, lens: Double, far: Double, star: Double, wordmark: Double) {
+        self.cell = cell; self.near = near; self.lens = lens; self.far = far; self.star = star; self.wordmark = wordmark
     }
 }
 
@@ -73,11 +80,12 @@ public enum LaunchTimeline {
     public static func frame(elapsedMs: Double) -> LaunchFrame {
         let t = elapsedMs.isFinite ? min(max(elapsedMs, 0), BrandMotion.launchTotalMs) : 0
         return LaunchFrame(
-            aperture: easeOutCubic(phase(t, 0, BrandMotion.apertureConvergeMs)),
-            ticks: easeOutCubic(phase(t, 450, BrandMotion.scaleTicksMs)),
-            star: easeOutCubic(phase(t, 750, BrandMotion.starIgniteMs)),
-            sweep: phase(t, 900, BrandMotion.opticalSweepMs),
-            wordmark: easeOutCubic(phase(t, 1250, 650))
+            cell: easeOutCubic(phase(t, 0, BrandMotion.cellMs)),
+            near: easeOutCubic(phase(t, 300, BrandMotion.raysMs)),
+            lens: easeOutCubic(phase(t, 550, BrandMotion.lensMs)),
+            far: easeOutCubic(phase(t, 850, BrandMotion.focusMs)),
+            star: easeOutCubic(phase(t, 1350, BrandMotion.starIgniteMs)),
+            wordmark: easeOutCubic(phase(t, 1550, 650))
         )
     }
 

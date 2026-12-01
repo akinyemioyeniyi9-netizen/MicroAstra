@@ -3,40 +3,121 @@
 <animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">
   <aapt:attr name="android:drawable">
     <vector android:width="288dp" android:height="288dp" android:viewportWidth="108" android:viewportHeight="108">
-      <group android:scaleX="0.62" android:scaleY="0.62" android:translateX="23" android:translateY="23">
-          <group android:name="micro" android:pivotX="50" android:pivotY="50"><path android:pathData="M44.1,83.48 A34,34 0 0 1 28.15,23.95" android:strokeColor="#45E0C8" android:strokeWidth="8" android:strokeLineCap="round"/></group>
-          <group android:name="cosmic" android:pivotX="50" android:pivotY="50"><path android:pathData="M55.9,16.52 A34,34 0 0 1 71.85,76.05" android:strokeColor="#A99BFF" android:strokeWidth="8" android:strokeLineCap="round"/></group>
-          <path android:name="ticks" android:strokeAlpha="0" android:pathData="M36.5,73.38 L37.75,71.22 M29.32,67.36 L32,65.11 M24.63,59.23 L28.86,57.7 M23,50 L28.5,50 M24.63,40.77 L30.74,42.99" android:strokeColor="#A9B1C3" android:strokeWidth="2.2" android:strokeLineCap="round"/>
-          <group android:name="star" android:pivotX="50" android:pivotY="50" android:scaleX="0" android:scaleY="0"><path android:pathData="M50,33 L52.26,47.74 L67,50 L52.26,52.26 L50,67 L47.74,52.26 L33,50 L47.74,47.74 Z" android:fillColor="#EEF1F7"/><path android:pathData="M55.2,82.84 a3.6,3.6 0 1 0 7.2,0 a3.6,3.6 0 1 0 -7.2,0 Z" android:fillColor="#45E0C8"/></group>
+      <group android:scaleX="0.72" android:scaleY="0.72" android:translateX="18" android:translateY="18">
+          <group android:name="lens" android:pivotX="41" android:pivotY="50" android:scaleY="0"><path android:pathData="M41,24 A55.25,55.25 0 0 1 41,76 A55.25,55.25 0 0 1 41,24 Z" android:fillColor="#A99BFF" android:fillAlpha="0.22"/></group>
+          <path android:name="near0" android:pathData="M14,50 L41,28" android:strokeColor="#45E0C8" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <path android:name="near1" android:pathData="M14,50 L41,40" android:strokeColor="#45E0C8" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <path android:name="near2" android:pathData="M14,50 L41,50" android:strokeColor="#45E0C8" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <path android:name="near3" android:pathData="M14,50 L41,60" android:strokeColor="#45E0C8" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <path android:name="near4" android:pathData="M14,50 L41,72" android:strokeColor="#45E0C8" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <path android:name="far0" android:pathData="M41,28 L85,50" android:strokeColor="#A99BFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <path android:name="far1" android:pathData="M41,40 L85,50" android:strokeColor="#A99BFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <path android:name="far2" android:pathData="M41,50 L85,50" android:strokeColor="#A99BFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <path android:name="far3" android:pathData="M41,60 L85,50" android:strokeColor="#A99BFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <path android:name="far4" android:pathData="M41,72 L85,50" android:strokeColor="#A99BFF" android:strokeWidth="1.6" android:strokeLineCap="round" android:trimPathEnd="0"/>
+          <group android:name="lensEdge" android:pivotX="41" android:pivotY="50" android:scaleY="0"><path android:pathData="M41,24 A55.25,55.25 0 0 1 41,76 A55.25,55.25 0 0 1 41,24 Z" android:strokeColor="#EEF1F7" android:strokeWidth="2.4" android:strokeLineJoin="round"/></group>
+          <group android:name="cell" android:pivotX="14" android:pivotY="50" android:scaleX="0" android:scaleY="0"><path android:pathData="M9,50 a5,5 0 1 0 10,0 a5,5 0 1 0 -10,0 Z" android:strokeColor="#45E0C8" android:strokeWidth="2"/><path android:pathData="M12,50 a2,2 0 1 0 4,0 a2,2 0 1 0 -4,0 Z" android:fillColor="#45E0C8"/></group>
+          <group android:name="star" android:pivotX="85" android:pivotY="50" android:scaleX="0" android:scaleY="0"><path android:pathData="M85,41 L86.56,48.44 L94,50 L86.56,51.56 L85,59 L83.44,51.56 L76,50 L83.44,48.44 Z" android:fillColor="#EEF1F7"/></group>
       </group>
     </vector>
   </aapt:attr>
-  <target android:name="micro">
+  <target android:name="cell">
     <aapt:attr name="android:animation">
       <set>
-        <objectAnimator android:valueType="floatType" android:propertyName="rotation" android:valueFrom="-140" android:valueTo="0" android:duration="700" android:interpolator="@android:interpolator/decelerate_cubic"/>
+        <objectAnimator android:valueType="floatType" android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:startOffset="0" android:duration="250" android:interpolator="@android:interpolator/overshoot"/>
+        <objectAnimator android:valueType="floatType" android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:startOffset="0" android:duration="250" android:interpolator="@android:interpolator/overshoot"/>
       </set>
     </aapt:attr>
   </target>
-  <target android:name="cosmic">
+  <target android:name="lens">
     <aapt:attr name="android:animation">
       <set>
-        <objectAnimator android:valueType="floatType" android:propertyName="rotation" android:valueFrom="140" android:valueTo="0" android:duration="700" android:interpolator="@android:interpolator/decelerate_cubic"/>
+        <objectAnimator android:valueType="floatType" android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:startOffset="300" android:duration="300" android:interpolator="@android:interpolator/decelerate_cubic"/>
       </set>
     </aapt:attr>
   </target>
-  <target android:name="ticks">
+  <target android:name="lensEdge">
     <aapt:attr name="android:animation">
       <set>
-        <objectAnimator android:valueType="floatType" android:propertyName="strokeAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="350" android:duration="350"/>
+        <objectAnimator android:valueType="floatType" android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:startOffset="300" android:duration="300" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="near0">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="150" android:duration="300" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="far0">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="450" android:duration="350" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="near1">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="150" android:duration="300" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="far1">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="450" android:duration="350" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="near2">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="150" android:duration="300" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="far2">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="450" android:duration="350" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="near3">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="150" android:duration="300" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="far3">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="450" android:duration="350" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="near4">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="150" android:duration="300" android:interpolator="@android:interpolator/decelerate_cubic"/>
+      </set>
+    </aapt:attr>
+  </target>
+  <target android:name="far4">
+    <aapt:attr name="android:animation">
+      <set>
+        <objectAnimator android:valueType="floatType" android:propertyName="trimPathEnd" android:valueFrom="0" android:valueTo="1" android:startOffset="450" android:duration="350" android:interpolator="@android:interpolator/decelerate_cubic"/>
       </set>
     </aapt:attr>
   </target>
   <target android:name="star">
     <aapt:attr name="android:animation">
       <set>
-        <objectAnimator android:valueType="floatType" android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:startOffset="500" android:duration="400" android:interpolator="@android:interpolator/overshoot"/>
-        <objectAnimator android:valueType="floatType" android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:startOffset="500" android:duration="400" android:interpolator="@android:interpolator/overshoot"/>
+        <objectAnimator android:valueType="floatType" android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:startOffset="700" android:duration="280" android:interpolator="@android:interpolator/overshoot"/>
+        <objectAnimator android:valueType="floatType" android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:startOffset="700" android:duration="280" android:interpolator="@android:interpolator/overshoot"/>
       </set>
     </aapt:attr>
   </target>

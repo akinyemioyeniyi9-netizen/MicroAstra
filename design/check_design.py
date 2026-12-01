@@ -49,11 +49,11 @@ check(icon[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">IIBBBBB", icon[16:29]
       "AppIcon is an opaque 1024px RGB PNG")
 for factor in (1, 2, 3):
     p = root / f"ios/App/Assets.xcassets/LaunchMark.imageset/LaunchMark@{factor}x.png"
-    ok = p.exists() and struct.unpack(">IIBBBBB", p.read_bytes()[16:29]) == (96 * factor, 96 * factor, 8, 6, 0, 0, 0)
-    check(ok, f"LaunchMark@{factor}x is a {96 * factor}px RGBA PNG")
+    ok = p.exists() and struct.unpack(">IIBBBBB", p.read_bytes()[16:29]) == (144 * factor, 144 * factor, 8, 6, 0, 0, 0)
+    check(ok, f"LaunchMark@{factor}x is a {144 * factor}px RGBA PNG")
 
 # 3. Vector exports match the geometry source.
-expected = {f"design/logo/aperture-star-{v}.svg": g.svg(v) for v in ("dark", "light", "monochrome", "icon")}
+expected = {f"design/logo/focal-eye-{v}.svg": g.svg(v) for v in ("dark", "light", "monochrome", "icon")}
 expected.update({f"design/logo/lockup-horizontal-{v}.svg": g.lockup(v) for v in ("dark", "light")})
 res = "android/app/src/main/res/drawable/"
 expected.update({res + "ic_launcher_foreground.xml": g.android_vector(), res + "ic_launcher_monochrome.xml": g.android_vector(True),
@@ -80,21 +80,30 @@ def num(v):
     return f"{v:g}"
 
 
-geometry = {"RING_R": ("ringRadius", g.RING_R), "RING_W": ("ringWidth", g.RING_W), "TICK_OUTER": ("tickOuter", g.TICK_OUTER),
-            "TICK_W": ("tickWidth", g.TICK_W), "STAR_ARM": ("starArm", g.STAR_ARM), "STAR_INNER": ("starInner", g.STAR_INNER),
-            "DOT_ANGLE": ("dotAngle", g.DOT_ANGLE), "DOT_R": ("dotRadius", g.DOT_R), "MICRO_START": ("microStart", g.MICRO_ARC[0]),
-            "COSMIC_START": ("cosmicStart", g.COSMIC_ARC[0]), "ARC_SWEEP": ("arcSweep", g.MICRO_ARC[1] - g.MICRO_ARC[0])}
+geometry = {"AXIS_Y": ("axisY", g.AXIS_Y), "CELL_X": ("cellX", g.CELL_X), "CELL_R": ("cellRadius", g.CELL_R),
+            "CELL_W": ("cellWidth", g.CELL_W), "NUCLEUS_R": ("nucleusRadius", g.NUCLEUS_R), "LENS_X": ("lensX", g.LENS_X),
+            "LENS_H": ("lensHalfHeight", g.LENS_H), "LENS_T": ("lensHalfThickness", g.LENS_T), "LENS_W": ("lensWidth", g.LENS_W),
+            "LENS_FILL": ("lensFill", g.LENS_FILL), "STAR_X": ("starX", g.STAR_X), "STAR_ARM": ("starArm", g.STAR_ARM),
+            "STAR_INNER": ("starInner", g.STAR_INNER), "RAY_W": ("rayWidth", g.RAY_W)}
 for k_name, (s_name, value) in geometry.items():
     kv = re.search(rf"const val {k_name} = ([0-9.]+)f", kotlin)
     sv = re.search(rf"static let {s_name} = ([0-9.]+)", swift)
     check(kv is not None and float(kv.group(1)) == value and sv is not None and float(sv.group(1)) == value,
           f"geometry {k_name}/{s_name} = {num(value)} on both platforms")
-check(g.COSMIC_ARC[1] - g.COSMIC_ARC[0] == g.MICRO_ARC[1] - g.MICRO_ARC[0], "aperture arcs have equal sweep")
+offsets_k = re.search(r"RAY_OFFSETS = floatArrayOf\(([^)]*)\)", kotlin)
+offsets_s = re.search(r"rayOffsets: \[Double\] = \[([^\]]*)\]", swift)
+want = [float(v) for v in g.RAY_OFFSETS]
+check(offsets_k is not None and [float(v.strip().rstrip("f")) for v in offsets_k.group(1).split(",")] == want
+      and offsets_s is not None and [float(v) for v in offsets_s.group(1).split(",")] == want,
+      f"ray offsets {want} on both platforms")
+check(all(abs(o) < g.LENS_H for o in g.RAY_OFFSETS), "every ray crosses the lens inside its outline")
 motion = g.TOKENS["motion"]
 for k_name, s_name, key in [("LAUNCH_TOTAL_MS", "launchTotalMs", "launchTotalMs"), ("SCREEN_TRANSITION_MS", "screenTransitionMs", "screenTransitionMs"),
-                            ("APERTURE_CONVERGE_MS", "apertureConvergeMs", "apertureConvergeMs"), ("OPTICAL_SWEEP_MS", "opticalSweepMs", "opticalSweepMs")]:
+                            ("CELL_MS", "cellMs", "cellMs"), ("RAYS_MS", "raysMs", "raysMs"), ("LENS_MS", "lensMs", "lensMs"),
+                            ("FOCUS_MS", "focusMs", "focusMs"), ("STAR_IGNITE_MS", "starIgniteMs", "starIgniteMs")]:
     check(f"const val {k_name} = {motion[key]}" in kotlin and f"static let {s_name} = {float(motion[key])}" in swift,
           f"motion {key} = {motion[key]} ms on both platforms")
+check(max(end for end in (s + d for s, d in g.SPLASH.values())) <= 1000, "Android 12 splash animation finishes within 1 s")
 
 if failures:
     sys.exit(f"{len(failures)} design check(s) failed")

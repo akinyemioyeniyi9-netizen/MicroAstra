@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,8 +24,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Animated launch: aperture convergence -> graduated scale -> focal-star ignition -> optical sweep -> wordmark.
+ * Animated launch that follows the light: cell -> rays reach the lens -> lens forms -> rays focus -> star ignites -> wordmark.
  * The system splash (Theme.MicroAstra.Launch) hands over on the same Abyss background, so there is no flash.
  * Tap anywhere or "Skip" to continue immediately. Not shown at all when motion is reduced.
  */
@@ -55,17 +53,15 @@ fun LaunchSequence(onFinished: () -> Unit) {
             .fillMaxSize()
             .background(colors.background)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClickLabel = "Skip introduction") { onFinished() }
-            .semantics { contentDescription = "MicroAstra. From the microscopic to the cosmic." },
+            .semantics { contentDescription = "MicroAstra. One lens, two worlds." },
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.runtime.CompositionLocalProvider(LocalBrandColors provides colors) {
             DepthField(intensity = f.wordmark * 0.8f)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Canvas(Modifier.size(168.dp).graphicsLayer { val s = 1.25f - 0.25f * f.aperture; scaleX = s; scaleY = s }) {
-                drawApertureStar(colors, f.aperture, f.ticks, f.star, glow = f.star)
-                // Optical sweep across the mark.
-                if (f.sweep in 0.001f..0.999f) drawRect(sweepBrush(f.sweep, size.width, Color.White.copy(alpha = 0.35f)))
+            Canvas(Modifier.width(300.dp).height(168.dp).graphicsLayer { val k = 1.12f - 0.12f * f.lens; scaleX = k; scaleY = k }) {
+                drawFocalEye(colors, f.cell, f.near, f.lens, f.far, f.star, glow = maxOf(f.cell * 0.6f, f.star))
             }
             Spacer(Modifier.height(28.dp))
             Text(
@@ -74,16 +70,15 @@ fun LaunchSequence(onFinished: () -> Unit) {
                     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("Astra") }
                 },
                 color = colors.text, fontSize = 36.sp, letterSpacing = 1.sp,
-                modifier = Modifier
-                    .graphicsLayer { alpha = f.wordmark; translationY = (1f - f.wordmark) * 24f * density }
-                    .drawWithContent {
-                        drawContent()
-                        if (f.sweep in 0.001f..0.999f) drawRect(sweepBrush(f.sweep, size.width, colors.micro.copy(alpha = 0.55f)))
-                    },
+                modifier = Modifier.graphicsLayer {
+                    alpha = f.wordmark; translationY = (1f - f.wordmark) * 24f * density
+                    // Tracking settles as the name arrives.
+                    scaleX = 1.04f - 0.04f * f.wordmark
+                },
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                "FROM THE MICROSCOPIC TO THE COSMIC",
+                "ONE LENS · TWO WORLDS",
                 color = colors.secondaryText, style = BrandLabel,
                 modifier = Modifier.graphicsLayer { alpha = (f.wordmark * 1.4f - 0.4f).coerceIn(0f, 1f) },
             )

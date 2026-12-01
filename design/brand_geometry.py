@@ -1,58 +1,59 @@
-"""MicroAstra "Aperture Star" mark: single source of geometry for every export.
+"""MicroAstra "Focal Eye" mark: single source of geometry for every export.
 
-The mark lives on a 100 x 100 grid:
-  * two opposing aperture arcs share one ring (Micro arc = teal, Cosmic arc = violet);
-  * a graduated scale of five ticks grows inside the Micro arc (small to large);
-  * a concave four-point focal star sits at the optical centre;
-  * a single particle dot rests in the lower-right aperture gap.
+The mark is the ray diagram of one lens, on a 100 x 100 grid:
+  * a living cell (ring + nucleus) on the near side, in Micro teal;
+  * five rays leave the cell and meet one biconvex glass lens (a vesica, two equal circular arcs);
+  * the rays leave the lens in Cosmic violet and come to focus on a four-point star on the far side.
+One lens, two worlds: what a phone camera does as a microscope and as a telescope.
 No external dependencies. Every exporter (SVG, Android vector, PNG) reads from here.
 """
 import json
-import math
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKENS = json.loads((ROOT / "design/tokens.json").read_text())
 PAL = TOKENS["palette"]
 
-CENTER = (50.0, 50.0)
-RING_R = 34.0
-RING_W = 8.0
-MICRO_ARC = (100.0, 230.0)    # degrees, y-down, clockwise
-COSMIC_ARC = (280.0, 410.0)
-TICK_ANGLES = (120.0, 140.0, 160.0, 180.0, 200.0)
-TICK_OUTER = 27.0
-TICK_LENGTHS = (2.5, 3.5, 4.5, 5.5, 6.5)
-TICK_W = 2.2
-STAR_ARM = 17.0
-STAR_INNER = 3.2
-DOT_ANGLE = 75.0
-DOT_R = 3.6
+AXIS_Y = 50.0
+CELL_X = 14.0
+CELL_R = 5.0
+CELL_W = 2.0
+NUCLEUS_R = 2.0
+LENS_X = 41.0
+LENS_H = 26.0          # half height
+LENS_T = 6.5           # half thickness
+LENS_W = 2.4
+LENS_FILL = 0.22       # lens glass opacity (tinted with the far-ray colour)
+STAR_X = 85.0
+STAR_ARM = 9.0
+STAR_INNER = 2.2
+RAY_OFFSETS = (-22.0, -10.0, 0.0, 10.0, 22.0)   # where each ray crosses the lens
+RAY_W = 1.6
+LENS_RADIUS = (LENS_H ** 2 + LENS_T ** 2) / (2 * LENS_T)   # radius of each lens face
 
-# Colour roles per variant: (micro arc, cosmic arc, ticks, star, dot, background or None)
+# Colour roles per variant: (near rays + cell, far rays, lens, star, background or None)
 VARIANTS = {
-    "dark": (PAL["microDark"], PAL["cosmicDark"], PAL["haze"], PAL["lumen"], PAL["microDark"], None),
-    "light": (PAL["microLight"], PAL["cosmicLight"], PAL["slate"], PAL["ink"], PAL["microLight"], None),
-    "monochrome": ("#FFFFFF",) * 5 + (None,),
-    "icon": (PAL["microDark"], PAL["cosmicDark"], PAL["haze"], PAL["lumen"], PAL["microDark"], PAL["abyss"]),
+    "dark": (PAL["microDark"], PAL["cosmicDark"], PAL["lumen"], PAL["lumen"], None),
+    "light": (PAL["microLight"], PAL["cosmicLight"], PAL["ink"], PAL["cosmicLight"], None),
+    "monochrome": ("#FFFFFF",) * 4 + (None,),
+    "icon": (PAL["microDark"], PAL["cosmicDark"], PAL["lumen"], PAL["lumen"], PAL["abyss"]),
 }
 
+CELL = (CELL_X, AXIS_Y)
+STAR = (STAR_X, AXIS_Y)
 
-def polar(angle, radius):
-    a = math.radians(angle)
-    return CENTER[0] + radius * math.cos(a), CENTER[1] + radius * math.sin(a)
+
+def lens_point(offset):
+    return LENS_X, AXIS_Y + offset
 
 
 def star_points():
     pts = []
     for i in range(8):
-        angle = -90 + i * 45
-        pts.append(polar(angle, STAR_ARM if i % 2 == 0 else STAR_INNER))
+        r = STAR_ARM if i % 2 == 0 else STAR_INNER
+        dx, dy = [(0, -1), (0.7071, -0.7071), (1, 0), (0.7071, 0.7071), (0, 1), (-0.7071, 0.7071), (-1, 0), (-0.7071, -0.7071)][i]
+        pts.append((STAR_X + dx * r, AXIS_Y + dy * r))
     return pts
-
-
-def ticks():
-    return [(polar(a, TICK_OUTER), polar(a, TICK_OUTER - l)) for a, l in zip(TICK_ANGLES, TICK_LENGTHS)]
 
 
 def f(v):
@@ -60,58 +61,94 @@ def f(v):
     return "0" if s == "-0" else s
 
 
-def arc_path(span):
-    (x0, y0), (x1, y1) = polar(span[0], RING_R), polar(span[1], RING_R)
-    large = 1 if (span[1] - span[0]) > 180 else 0
-    return f"M{f(x0)},{f(y0)} A{f(RING_R)},{f(RING_R)} 0 {large} 1 {f(x1)},{f(y1)}"
+def lens_path():
+    top, bottom, r = AXIS_Y - LENS_H, AXIS_Y + LENS_H, f(LENS_RADIUS)
+    return f"M{f(LENS_X)},{f(top)} A{r},{r} 0 0 1 {f(LENS_X)},{f(bottom)} A{r},{r} 0 0 1 {f(LENS_X)},{f(top)} Z"
+
+
+def near_ray(offset):
+    x, y = lens_point(offset)
+    return f"M{f(CELL_X)},{f(AXIS_Y)} L{f(x)},{f(y)}"
+
+
+def far_ray(offset):
+    x, y = lens_point(offset)
+    return f"M{f(x)},{f(y)} L{f(STAR_X)},{f(AXIS_Y)}"
 
 
 def star_path():
-    p = star_points()
-    return "M" + " L".join(f"{f(x)},{f(y)}" for x, y in p) + " Z"
+    return "M" + " L".join(f"{f(x)},{f(y)}" for x, y in star_points()) + " Z"
 
 
-def tick_path():
-    return " ".join(f"M{f(a[0])},{f(a[1])} L{f(b[0])},{f(b[1])}" for a, b in ticks())
-
-
-def dot_center():
-    return polar(DOT_ANGLE, RING_R)
+def circle_path(cx, cy, r):
+    return f"M{f(cx - r)},{f(cy)} a{f(r)},{f(r)} 0 1 0 {f(2 * r)},0 a{f(r)},{f(r)} 0 1 0 {f(-2 * r)},0 Z"
 
 
 def svg(variant):
-    micro, cosmic, tick, star, dot, bg = VARIANTS[variant]
-    dx, dy = dot_center()
+    near, far, lens, star, bg = VARIANTS[variant]
     body = []
     if bg:
         body.append(f'<rect width="100" height="100" fill="{bg}"/>')
+    rays = 'fill="none" stroke-width="{w}" stroke-linecap="round"'.format(w=f(RAY_W))
     body += [
-        f'<path d="{arc_path(MICRO_ARC)}" fill="none" stroke="{micro}" stroke-width="{f(RING_W)}" stroke-linecap="round"/>',
-        f'<path d="{arc_path(COSMIC_ARC)}" fill="none" stroke="{cosmic}" stroke-width="{f(RING_W)}" stroke-linecap="round"/>',
-        f'<path d="{tick_path()}" fill="none" stroke="{tick}" stroke-width="{f(TICK_W)}" stroke-linecap="round"/>',
+        f'<path d="{lens_path()}" fill="{far}" fill-opacity="{f(LENS_FILL)}"/>',
+        f'<path d="{" ".join(near_ray(o) for o in RAY_OFFSETS)}" stroke="{near}" {rays}/>',
+        f'<path d="{" ".join(far_ray(o) for o in RAY_OFFSETS)}" stroke="{far}" {rays}/>',
+        f'<path d="{lens_path()}" fill="none" stroke="{lens}" stroke-width="{f(LENS_W)}" stroke-linejoin="round"/>',
+        f'<circle cx="{f(CELL_X)}" cy="{f(AXIS_Y)}" r="{f(CELL_R)}" fill="none" stroke="{near}" stroke-width="{f(CELL_W)}"/>',
+        f'<circle cx="{f(CELL_X)}" cy="{f(AXIS_Y)}" r="{f(NUCLEUS_R)}" fill="{near}"/>',
         f'<path d="{star_path()}" fill="{star}"/>',
-        f'<circle cx="{f(dx)}" cy="{f(dy)}" r="{f(DOT_R)}" fill="{dot}"/>',
     ]
-    title = "<title>MicroAstra Aperture Star mark</title>"
+    title = "<title>MicroAstra Focal Eye mark</title>"
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img">{title}' + "".join(body) + "</svg>\n"
 
 
 def lockup(variant):
-    micro, cosmic, tick, star, dot, _ = VARIANTS[variant]
     text = PAL["lumen"] if variant == "dark" else PAL["ink"]
     mark = svg(variant).split('role="img">', 1)[1].rsplit("</svg>", 1)[0]
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" role="img">'
         f'<g>{mark}</g>'
-        f'<text x="116" y="64" fill="{text}" font-family="-apple-system, Roboto, system-ui, sans-serif" font-size="40" letter-spacing="0.5">'
+        f'<text x="112" y="64" fill="{text}" font-family="-apple-system, Roboto, system-ui, sans-serif" font-size="40" letter-spacing="0.5">'
         '<tspan font-weight="300">Micro</tspan><tspan font-weight="700">Astra</tspan></text>'
         "</svg>\n"
     )
 
 
+HEADER = "<!-- Generated by design/generate_icons.py from design/brand_geometry.py. Do not edit by hand. -->\n"
+
+
+def _vector_paths(colours, indent, named=False):
+    """Android vector paths. With named=True every element is addressable for the animated splash, and
+    starts hidden (rays trimmed to 0, lens flat, cell and star scaled to 0)."""
+    near, far, lens, star = colours[:4]
+    rw = f'android:strokeWidth="{f(RAY_W)}" android:strokeLineCap="round"'
+    hidden_trim = ' android:trimPathEnd="0"' if named else ""
+    out = [f'{indent}<group android:name="lens" android:pivotX="{f(LENS_X)}" android:pivotY="{f(AXIS_Y)}" android:scaleY="0">'
+           f'<path android:pathData="{lens_path()}" android:fillColor="{far}" android:fillAlpha="{f(LENS_FILL)}"/></group>' if named else
+           f'{indent}<path android:pathData="{lens_path()}" android:fillColor="{far}" android:fillAlpha="{f(LENS_FILL)}"/>']
+    for i, o in enumerate(RAY_OFFSETS):
+        name = f' android:name="near{i}"' if named else ""
+        out.append(f'{indent}<path{name} android:pathData="{near_ray(o)}" android:strokeColor="{near}" {rw}{hidden_trim}/>')
+    for i, o in enumerate(RAY_OFFSETS):
+        name = f' android:name="far{i}"' if named else ""
+        out.append(f'{indent}<path{name} android:pathData="{far_ray(o)}" android:strokeColor="{far}" {rw}{hidden_trim}/>')
+    stroke = f'<path android:pathData="{lens_path()}" android:strokeColor="{lens}" android:strokeWidth="{f(LENS_W)}" android:strokeLineJoin="round"/>'
+    cell = (f'<path android:pathData="{circle_path(CELL_X, AXIS_Y, CELL_R)}" android:strokeColor="{near}" android:strokeWidth="{f(CELL_W)}"/>'
+            f'<path android:pathData="{circle_path(CELL_X, AXIS_Y, NUCLEUS_R)}" android:fillColor="{near}"/>')
+    star_p = f'<path android:pathData="{star_path()}" android:fillColor="{star}"/>'
+    if not named:
+        return out + [indent + stroke, indent + cell, indent + star_p]
+    return out + [
+        f'{indent}<group android:name="lensEdge" android:pivotX="{f(LENS_X)}" android:pivotY="{f(AXIS_Y)}" android:scaleY="0">{stroke}</group>',
+        f'{indent}<group android:name="cell" android:pivotX="{f(CELL_X)}" android:pivotY="{f(AXIS_Y)}" android:scaleX="0" android:scaleY="0">{cell}</group>',
+        f'{indent}<group android:name="star" android:pivotX="{f(STAR_X)}" android:pivotY="{f(AXIS_Y)}" android:scaleX="0" android:scaleY="0">{star_p}</group>',
+    ]
+
+
 def android_vector(monochrome=False):
-    """Adaptive-icon foreground (108dp canvas, 66dp safe zone): mark scaled 0.62 and centred."""
-    s = 0.62
+    """Adaptive-icon foreground (108dp canvas, 66dp safe zone): mark scaled 0.72 and centred (widest point 32dp from centre)."""
+    s = 0.72
     t = f((108 - 100 * s) / 2)
     body = "\n".join(_vector_paths(VARIANTS["monochrome" if monochrome else "dark"], "    "))
     return (
@@ -120,30 +157,6 @@ def android_vector(monochrome=False):
         f'  <group android:scaleX="{s}" android:scaleY="{s}" android:translateX="{t}" android:translateY="{t}">\n'
         + body + "\n  </group>\n</vector>\n"
     )
-
-def _vector_paths(colours, indent, named=False):
-    micro, cosmic, tick, star, dot = colours[:5]
-    dx, dy = dot_center()
-    dot_path = f"M{f(dx - DOT_R)},{f(dy)} a{f(DOT_R)},{f(DOT_R)} 0 1 0 {f(2 * DOT_R)},0 a{f(DOT_R)},{f(DOT_R)} 0 1 0 {f(-2 * DOT_R)},0 Z"
-    pivot = 'android:pivotX="50" android:pivotY="50"'
-    sw = f'android:strokeWidth="{f(RING_W)}" android:strokeLineCap="round"'
-    if not named:
-        return [
-            f'{indent}<path android:pathData="{arc_path(MICRO_ARC)}" android:strokeColor="{micro}" {sw}/>',
-            f'{indent}<path android:pathData="{arc_path(COSMIC_ARC)}" android:strokeColor="{cosmic}" {sw}/>',
-            f'{indent}<path android:pathData="{tick_path()}" android:strokeColor="{tick}" android:strokeWidth="{f(TICK_W)}" android:strokeLineCap="round"/>',
-            f'{indent}<path android:pathData="{star_path()}" android:fillColor="{star}"/>',
-            f'{indent}<path android:pathData="{dot_path}" android:fillColor="{dot}"/>',
-        ]
-    return [
-        f'{indent}<group android:name="micro" {pivot}><path android:pathData="{arc_path(MICRO_ARC)}" android:strokeColor="{micro}" {sw}/></group>',
-        f'{indent}<group android:name="cosmic" {pivot}><path android:pathData="{arc_path(COSMIC_ARC)}" android:strokeColor="{cosmic}" {sw}/></group>',
-        f'{indent}<path android:name="ticks" android:strokeAlpha="0" android:pathData="{tick_path()}" android:strokeColor="{tick}" android:strokeWidth="{f(TICK_W)}" android:strokeLineCap="round"/>',
-        f'{indent}<group android:name="star" {pivot} android:scaleX="0" android:scaleY="0"><path android:pathData="{star_path()}" android:fillColor="{star}"/><path android:pathData="{dot_path}" android:fillColor="{dot}"/></group>',
-    ]
-
-
-HEADER = "<!-- Generated by design/generate_icons.py from design/brand_geometry.py. Do not edit by hand. -->\n"
 
 
 def android_launch_mark():
@@ -154,26 +167,33 @@ def android_launch_mark():
             + body + "\n</vector>\n")
 
 
+# Android 12+ splash choreography (ms): the light travels cell -> lens -> star, under 1 s.
+SPLASH = {"cell": (0, 250), "near": (150, 300), "lens": (300, 300), "far": (450, 350), "star": (700, 280)}
+
+
 def android_splash():
-    """Android 12+ animated splash icon: aperture arcs converge, scale fades in, focal star ignites (900 ms)."""
-    s = 0.62
+    s = 0.72
     t = f((108 - 100 * s) / 2)
     body = "\n".join(_vector_paths(VARIANTS["dark"], "          ", named=True))
 
     def anim(target, objs):
         return (f'  <target android:name="{target}">\n    <aapt:attr name="android:animation">\n      <set>\n'
                 + "".join(f"        {o}\n" for o in objs) + "      </set>\n    </aapt:attr>\n  </target>\n")
-    dec = 'android:interpolator="@android:interpolator/decelerate_cubic"'
-    over = 'android:interpolator="@android:interpolator/overshoot"'
+
+    def prop(name, start, length, interp="decelerate_cubic"):
+        return (f'<objectAnimator android:valueType="floatType" android:propertyName="{name}" android:valueFrom="0" android:valueTo="1" '
+                f'android:startOffset="{start}" android:duration="{length}" android:interpolator="@android:interpolator/{interp}"/>')
+
+    targets = anim("cell", [prop("scaleX", *SPLASH["cell"], "overshoot"), prop("scaleY", *SPLASH["cell"], "overshoot")])
+    targets += anim("lens", [prop("scaleY", *SPLASH["lens"])]) + anim("lensEdge", [prop("scaleY", *SPLASH["lens"])])
+    for i in range(len(RAY_OFFSETS)):
+        targets += anim(f"near{i}", [prop("trimPathEnd", *SPLASH["near"])])
+        targets += anim(f"far{i}", [prop("trimPathEnd", *SPLASH["far"])])
+    targets += anim("star", [prop("scaleX", *SPLASH["star"], "overshoot"), prop("scaleY", *SPLASH["star"], "overshoot")])
     return ('<?xml version="1.0" encoding="utf-8"?>\n' + HEADER +
             '<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt">\n'
             '  <aapt:attr name="android:drawable">\n'
             '    <vector android:width="288dp" android:height="288dp" android:viewportWidth="108" android:viewportHeight="108">\n'
             f'      <group android:scaleX="{s}" android:scaleY="{s}" android:translateX="{t}" android:translateY="{t}">\n'
             + body + "\n      </group>\n    </vector>\n  </aapt:attr>\n"
-            + anim("micro", [f'<objectAnimator android:valueType="floatType" android:propertyName="rotation" android:valueFrom="-140" android:valueTo="0" android:duration="700" {dec}/>'])
-            + anim("cosmic", [f'<objectAnimator android:valueType="floatType" android:propertyName="rotation" android:valueFrom="140" android:valueTo="0" android:duration="700" {dec}/>'])
-            + anim("ticks", ['<objectAnimator android:valueType="floatType" android:propertyName="strokeAlpha" android:valueFrom="0" android:valueTo="1" android:startOffset="350" android:duration="350"/>'])
-            + anim("star", [f'<objectAnimator android:valueType="floatType" android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:startOffset="500" android:duration="400" {over}/>',
-                            f'<objectAnimator android:valueType="floatType" android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:startOffset="500" android:duration="400" {over}/>'])
-            + "</animated-vector>\n")
+            + targets + "</animated-vector>\n")
