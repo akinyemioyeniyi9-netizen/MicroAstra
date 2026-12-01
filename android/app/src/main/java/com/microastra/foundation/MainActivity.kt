@@ -72,6 +72,7 @@ class MainActivity : ComponentActivity() {
                 Text("Camera capture validation: "+if(BuildConfig.CAPTURE_VALIDATION_ENABLED) "enabled for authorised testing" else "restricted")
                 Text("Engine interface: "+(EngineBridge.version()?.toString()?:"unavailable"))
                 Text("Scientific processing, RAW, GPU and AI are not enabled.")
+                AdvancedControlsView()
                 Text("Use system text size, screen reader and appearance settings.")
             }
             else->InstrumentScreen(Instrument.valueOf(route),store,foreground)

@@ -26,6 +26,7 @@ public struct FoundationView: View {
                             Text(captureValidationEnabled ? "Capture validation enabled" : "Camera access restricted")
                             Text("Engine interface v\(EngineBridge.abiVersion)")
                             Text("RAW, GPU, AI and scientific processing not enabled.")
+                            AdvancedControlsView()
                             Text("Use system appearance, text size and VoiceOver settings.")
                         }.navigationTitle("Settings")
                     }.frame(minHeight:44)
