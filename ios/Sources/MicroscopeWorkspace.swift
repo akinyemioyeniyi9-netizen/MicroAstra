@@ -54,6 +54,7 @@ struct MicroscopeWorkspace:View {
             }
             Button("Reset display"){settings = .initial}.frame(minHeight:44)
             Text("Display changes are temporary. Original files are not modified or exported.")
+            AdvancedMicroscopyPanel(sourceId:selected?.id,sourceAvailable:thumbnail != nil)
             Text("Live coarse/fine focus, illumination, capture and video recording are restricted pending native hardware and safety validation.")
             Text("Observation preparation: choose a stationary fibre on a clean flat surface or observe a small insect without trapping, harming or disturbing it. Use diffuse ambient light. Do not use lasers, the Sun or intense lights. No optical performance is asserted.")
         }.onAppear{refresh()}
