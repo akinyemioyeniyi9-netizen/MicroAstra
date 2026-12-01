@@ -111,7 +111,7 @@ func drawApertureStar(_ ctx: inout GraphicsContext, in rect: CGRect, colors: Bra
 struct ApertureStarMark: View {
     var size: CGFloat
     var params = ApertureStarParams()
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorScheme) var scheme
     var body: some View {
         let colors = BrandColors.resolve(scheme)
         Canvas { ctx, canvasSize in
@@ -127,7 +127,7 @@ struct ApertureStarMark: View {
 struct BrandLockup: View {
     var markSize: CGFloat = 30
     var fontSize: CGFloat = 22
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorScheme) var scheme
     var body: some View {
         let colors = BrandColors.resolve(scheme)
         HStack(spacing: 10) {
@@ -153,8 +153,8 @@ struct DepthField: View {
     var count = 140
     var intensity = 1.0
     var forceDark = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.brandReduceMotion) private var reduced
+    @Environment(\.colorScheme) var scheme
+    @Environment(\.brandReduceMotion) var reduced
 
     private struct Star { let x, y, z, size: Double; let micro: Bool }
     private static func makeStars(_ count: Int) -> [Star] {
@@ -200,8 +200,8 @@ struct DepthField: View {
 
 /// Two slow, soft colour fields behind content.
 struct ApertureHalo: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.brandReduceMotion) private var reduced
+    @Environment(\.colorScheme) var scheme
+    @Environment(\.brandReduceMotion) var reduced
     var body: some View {
         let colors = BrandColors.resolve(scheme)
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced)) { timeline in
@@ -225,8 +225,8 @@ struct ApertureHalo: View {
 /// 3D tilt: dragging rotates content around X/Y with perspective and springs back on release.
 struct Tilt3D: ViewModifier {
     var maxDegrees: Double = 14
-    @Environment(\.brandReduceMotion) private var reduced
-    @State private var tilt = CGSize.zero
+    @Environment(\.brandReduceMotion) var reduced
+    @State var tilt = CGSize.zero
     func body(content: Content) -> some View {
         if reduced {
             content
@@ -255,7 +255,7 @@ extension View {
 
 /// Brand background behind a pushed screen (lists hide their default background so it shows through).
 struct BrandScreenBackground: ViewModifier {
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorScheme) var scheme
     func body(content: Content) -> some View {
         content
             .scrollContentBackground(.hidden)
@@ -264,8 +264,8 @@ struct BrandScreenBackground: ViewModifier {
 }
 
 struct ScaleShiftEntrance: ViewModifier {
-    @Environment(\.brandReduceMotion) private var reduced
-    @State private var shown = false
+    @Environment(\.brandReduceMotion) var reduced
+    @State var shown = false
     func body(content: Content) -> some View {
         content
             .scaleEffect(shown || reduced ? 1 : 0.94)
@@ -279,7 +279,7 @@ struct ScaleShiftEntrance: ViewModifier {
 
 /// Press feedback: subtle scale with spring return, plus a light haptic tick on release.
 struct PressScaleStyle: ButtonStyle {
-    @Environment(\.brandReduceMotion) private var reduced
+    @Environment(\.brandReduceMotion) var reduced
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed && !reduced ? BrandMotion.pressScale : 1)
@@ -292,7 +292,7 @@ struct GlassPanel<Content: View>: View {
     var corner: CGFloat = 20
     var accent = false
     @ViewBuilder var content: Content
-    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorScheme) var scheme
     var body: some View {
         let colors = BrandColors.resolve(scheme)
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
@@ -362,9 +362,9 @@ func drawTelescopeGlyph(_ ctx: inout GraphicsContext, size: CGSize, color: Color
 /// Tap anywhere or "Skip" to continue. Never shown when motion is reduced.
 struct LaunchSequenceView: View {
     var onFinished: () -> Void
-    @State private var start = Date()
-    @State private var finished = false
-    private let colors = BrandColors.darkSet
+    @State var start = Date()
+    @State var finished = false
+    let colors = BrandColors.darkSet
 
     var body: some View {
         TimelineView(.animation) { timeline in
