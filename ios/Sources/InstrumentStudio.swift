@@ -112,7 +112,6 @@ struct InstrumentStudio: View {
             HStack {
                 SectionLabel(text: "Source")
                 RoundIconButton(systemImage: "arrow.clockwise", label: "Refresh local originals") { refresh() }
-                    .scaleEffect(0.82)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {

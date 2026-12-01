@@ -306,7 +306,7 @@ private fun PanPad(display: TelescopeDisplay, enabled: Boolean, onChange: (Teles
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(if (display.zoom > 1f) "Drag the viewer or use the pad." else "Zoom in to pan the display.", style = MaterialTheme.typography.bodyMedium, color = colors.text)
-            Text(String.format(Locale.ROOT, "Offset %+.2f, %+.2f", -display.x, display.y), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = colors.secondaryText)
+            Text(String.format(Locale.ROOT, "Offset %+.2f, %+.2f", -display.x + 0f, display.y + 0f), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = colors.secondaryText)
         }
     }
 }

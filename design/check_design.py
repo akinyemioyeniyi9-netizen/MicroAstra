@@ -39,9 +39,50 @@ def ratio(a, b):
 for a, b in [("lumen", "abyss"), ("lumen", "nebula"), ("haze", "abyss"), ("haze", "nebula"), ("microDark", "abyss"),
              ("cosmicDark", "abyss"), ("cosmicDark", "nebula"), ("abyss", "microDark"), ("abyss", "cosmicDark"),
              ("ink", "mist"), ("slate", "mist"), ("slate", "white"), ("microLight", "mist"), ("microLight", "white"),
-             ("cosmicLight", "white"), ("white", "microLight"), ("white", "cosmicLight")]:
+             ("cosmicLight", "white"), ("white", "microLight"), ("white", "cosmicLight"),
+             ("microDark", "nebula"), ("lumen", "void"), ("haze", "void"), ("cosmicLight", "mist"), ("slate", "mist")]:
     r = ratio(a, b)
     check(r >= 4.5, f"contrast {a}/{b}: {r:.2f}:1")
+
+# 1b. Composited surfaces used by the redesign (WCAG AA 4.5:1 for text), checked in both themes.
+def blend(fg_hex, alpha, bg_hex):
+    f = [int(fg_hex[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(bg_hex[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(fc * alpha + bc * (1 - alpha)):02X}" for fc, bc in zip(f, b))
+def hex_ratio(a, b):
+    def l(h):
+        def c(v):
+            v /= 255
+            return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+        r_, g_, b_ = (int(h[i:i + 2], 16) for i in (1, 3, 5))
+        return 0.2126 * c(r_) + 0.7152 * c(g_) + 0.0722 * c(b_)
+    x, y = sorted((l(a), l(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+for label, fg, bg in [
+    ("safety banner text, dark", "#FDF3C7", blend("#FCD34D", 0.16, t["abyss"])),
+    ("safety banner text, light", "#3D2200", blend("#8A4C00", 0.10, t["mist"])),
+    ("caution chip text, dark", "#FCD34D", blend("#FCD34D", 0.16, t["nebula"])),
+    ("caution chip text, light", "#8A4C00", blend("#8A4C00", 0.12, t["white"])),
+    ("micro chip text, light", t["microLight"], blend(t["microLight"], 0.12, t["white"])),
+    ("cosmic chip text, light", t["cosmicLight"], blend(t["cosmicLight"], 0.12, t["white"])),
+    ("micro chip text, dark", t["microDark"], blend(t["microDark"], 0.16, t["nebula"])),
+    ("cosmic chip text, dark", t["cosmicDark"], blend(t["cosmicDark"], 0.16, t["nebula"])),
+    # Worst case: overlays drawn on a white image. All overlay labels sit on an 85% black scrim; badge chips add their 16% tint.
+    ("viewer caption over scrim on white image", "#FFFFFF", blend("#000000", 0.85, "#FFFFFF")),
+    ("viewer badge (caution) over scrim", "#FCD34D", blend("#FCD34D", 0.16, blend("#000000", 0.85, "#FFFFFF"))),
+    ("viewer badge (micro) over scrim", t["microDark"], blend(t["microDark"], 0.16, blend("#000000", 0.85, "#FFFFFF"))),
+    ("viewer badge (cosmic) over scrim", t["cosmicDark"], blend(t["cosmicDark"], 0.16, blend("#000000", 0.85, "#FFFFFF"))),
+    ("selected segment label, dark", t["abyss"], t["microDark"]),
+    ("selected segment label, light", "#FFFFFF", t["microLight"]),
+]:
+    r = hex_ratio(fg, bg)
+    check(r >= 4.5, f"contrast {label}: {r:.2f}:1")
+
+# 1c. Appearance follows the system: no forced light/dark override anywhere in either app.
+ios_src = "".join(p_.read_text() for p_ in (root / "ios").rglob("*") if p_.suffix in (".swift", ".plist", ".pbxproj"))
+android_src = "".join(p_.read_text() for p_ in (root / "android/app/src/main").rglob("*") if p_.suffix in (".kt", ".xml"))
+check(not re.search(r"preferredColorScheme|UIUserInterfaceStyle|overrideUserInterfaceStyle", ios_src), "iOS follows the system appearance (no override)")
+check(not re.search(r"setDefaultNightMode|forceDarkAllowed|isSystemInDarkTheme\(\)\s*&&\s*false", android_src), "Android follows the system appearance (no override)")
 
 # 2. Rasters.
 icon = (root / "ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png").read_bytes()

@@ -64,6 +64,8 @@ private struct HomeView: View {
     var open: (HomeRoute) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.brandReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 30
     var body: some View {
         let colors = BrandColors.resolve(scheme)
         ZStack {
@@ -93,12 +95,14 @@ private struct HomeView: View {
                     }
                     .frame(maxWidth: .infinity).frame(height: 170)
                     .tilt3D()
-                    .accessibilityElement().accessibilityLabel("MicroAstra logo. Drag to tilt.")
+                    .accessibilityElement().accessibilityLabel("MicroAstra logo")
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("From the microscopic\nto the cosmic.").font(.system(size: 30, weight: .light)).kerning(-0.5).foregroundColor(colors.text)
+                        Text("From the microscopic\nto the cosmic.").font(.system(size: heroSize, weight: .light)).kerning(-0.5).foregroundColor(colors.text)
                         Text("ONE LENS · TWO WORLDS").font(.brandLabel).kerning(1.6).foregroundColor(colors.secondaryText)
                     }
-                    HStack(spacing: 12) {
+                    // Side by side normally; stacked at accessibility text sizes so nothing truncates.
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
                         InstrumentCard(route: .microscope, subtitle: "Close-up viewer", open: open)
                         InstrumentCard(route: .telescope, subtitle: "Distant viewer", open: open)
                     }
@@ -120,7 +124,8 @@ private struct HomeView: View {
                     .buttonStyle(PressScaleStyle())
                     .accessibilityElement(children: .combine)
                     .accessibilityHint("Opens the Laboratory")
-                    HStack(spacing: 6) {
+                    let chips = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+                    chips {
                         StatusChip(text: "Offline", systemImage: "wifi.slash")
                         StatusChip(text: "On-device", systemImage: "iphone")
                         StatusChip(text: "No account", systemImage: "person.crop.circle.badge.xmark")

@@ -44,7 +44,7 @@ extension EnvironmentValues {
 }
 
 extension Font {
-    static let brandLabel = Font.system(size: 13, weight: .semibold)
+    static let brandLabel = Font.footnote.weight(.semibold) // 13 pt at default size; scales with Dynamic Type
 }
 
 // MARK: - Focal Eye mark

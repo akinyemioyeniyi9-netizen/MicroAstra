@@ -306,14 +306,14 @@ fun <T> InstrumentSegments(options: List<Pair<T, String>>, selection: T, accent:
     val colors = LocalBrandColors.current
     val reduce = LocalReduceMotion.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).background(if (colors.dark) colors.elevated else colors.hairline.copy(alpha = .5f)).padding(4.dp),
+        Modifier.fillMaxWidth().clip(CircleShape).background(if (colors.dark) colors.elevated else colors.hairline.copy(alpha = .5f)).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         options.forEach { (key, label) ->
             val on = key == selection
             val bg by animateColorAsState(if (on) accent else Color.Transparent, if (reduce) tween(0) else spring(stiffness = Spring.StiffnessMediumLow), label = "segment")
             Box(
-                Modifier.weight(1f).heightIn(min = 36.dp).clip(CircleShape).background(bg)
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(bg)
                     .clickable(role = Role.Tab) { onSelect(key) }.semantics { selected = on },
                 contentAlignment = Alignment.Center,
             ) {
@@ -391,15 +391,15 @@ fun ObservationViewport(
         )
         ReticleOverlay(instrument, accent, Modifier.fillMaxSize())
         Row(Modifier.fillMaxWidth().padding(12.dp).align(Alignment.TopStart), verticalAlignment = Alignment.Top) {
-            StatusChip(sourceBadge, if (live) (if (instrument == Instrument.Microscope) ChipTone.MICRO else ChipTone.COSMIC) else if (synthetic) ChipTone.CAUTION else ChipTone.MICRO, forceDark = true)
+            Box(Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .85f))) { StatusChip(sourceBadge, if (live) (if (instrument == Instrument.Microscope) ChipTone.MICRO else ChipTone.COSMIC) else if (synthetic) ChipTone.CAUTION else ChipTone.MICRO, forceDark = true) }
             Spacer(Modifier.weight(1f))
             if (!live) Text(InstrumentFormat.zoom(zoom), color = Color.White, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
-                modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .45f)).padding(horizontal = 9.dp, vertical = 5.dp))
+                modifier = Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .85f)).padding(horizontal = 9.dp, vertical = 5.dp))
         }
         Text(
             if (live) "Live preview · not saved until you capture" else "Display only · not optical magnification",
-            color = Color.White.copy(alpha = .8f), fontSize = 11.sp, fontWeight = FontWeight.Medium,
-            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = .45f)).padding(horizontal = 9.dp, vertical = 5.dp),
+            color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium,
+            modifier = Modifier.align(Alignment.BottomStart).padding(12.dp).clip(CircleShape).background(Color.Black.copy(alpha = .85f)).padding(horizontal = 9.dp, vertical = 5.dp),
         )
     }
 }

@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import java.io.File
 import java.text.DateFormat
@@ -124,6 +125,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     }
 }
 /** Home: one compact hero, the two instruments as primary actions, and quiet secondary entries. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun HomeScreen(open:(String)->Unit){
     val colors=LocalBrandColors.current
     // A point of light runs cell -> lens -> star every 4 s; frozen off-path (hidden) when motion is reduced.
@@ -140,7 +142,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
                 }
             }
             Box(Modifier.fillMaxWidth().height(170.dp).tilt3D(),contentAlignment=Alignment.Center){
-                Canvas(Modifier.width(260.dp).height(150.dp).semantics{contentDescription="MicroAstra logo. Drag to tilt."}){
+                Canvas(Modifier.width(260.dp).height(150.dp).semantics{contentDescription="MicroAstra logo"}){
                     val glow=0.55f+0.35f*kotlin.math.sin(breathe*2f*Math.PI).toFloat()
                     drawFocalEye(colors,glow=glow,photon=if(travel<0f)-1f else travel*1.5f-0.25f)
                 }
@@ -149,7 +151,11 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
                 Text("From the microscopic\nto the cosmic.",style=MaterialTheme.typography.displaySmall.copy(fontSize=30.sp),color=colors.text)
                 Text("ONE LENS · TWO WORLDS",style=BrandLabel.copy(letterSpacing=1.6.sp),color=colors.secondaryText)
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(12.dp),modifier=Modifier.fillMaxWidth()){
+            // Side by side normally; stacked at large font scales so nothing truncates.
+            if(LocalDensity.current.fontScale>=1.3f){
+                InstrumentCard(Instrument.Microscope,"Microscope","Close-up viewer",Modifier.fillMaxWidth()){open("Microscope")}
+                InstrumentCard(Instrument.Telescope,"Telescope","Distant viewer",Modifier.fillMaxWidth()){open("Telescope")}
+            }else Row(horizontalArrangement=Arrangement.spacedBy(12.dp),modifier=Modifier.fillMaxWidth()){
                 InstrumentCard(Instrument.Microscope,"Microscope","Close-up viewer",Modifier.weight(1f)){open("Microscope")}
                 InstrumentCard(Instrument.Telescope,"Telescope","Distant viewer",Modifier.weight(1f)){open("Telescope")}
             }
@@ -165,7 +171,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
                     GlyphIcon(Glyph.RIGHT,colors.secondaryText,size=14.dp)
                 }
             }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.CenterHorizontally)){
+            FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.CenterHorizontally),verticalArrangement=Arrangement.spacedBy(6.dp)){
                 StatusChip("Offline");StatusChip("On-device");StatusChip("No account")
             }
         }

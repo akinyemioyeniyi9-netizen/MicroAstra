@@ -61,6 +61,17 @@ jobs:
             xcrun simctl launch "$UDID" $id -microastra.previewRoute "$r"; sleep 4
             shot "07-$(echo $r | tr A-Z a-z)-light"; xcrun simctl terminate "$UDID" $id
           done
+          # Live appearance change: open in light, switch the system to dark while the screen is showing.
+          xcrun simctl launch "$UDID" $id -microastra.previewRoute Telescope; sleep 4
+          xcrun simctl ui "$UDID" appearance dark; sleep 2; shot 09-live-switch-to-dark-telescope
+          xcrun simctl terminate "$UDID" $id
+          # Largest accessibility text size (Dynamic Type), both themes.
+          xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+          xcrun simctl launch "$UDID" $id -microastra.skipLaunch; sleep 4; shot 10-home-largest-text-dark; xcrun simctl terminate "$UDID" $id
+          xcrun simctl launch "$UDID" $id -microastra.previewRoute Microscope; sleep 4; shot 10-microscope-largest-text-dark; xcrun simctl terminate "$UDID" $id
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl launch "$UDID" $id -microastra.previewRoute Settings; sleep 4; shot 10-settings-largest-text-light; xcrun simctl terminate "$UDID" $id
+          xcrun simctl ui "$UDID" content_size large
           ls -la "$out"
       - name: Print screenshots into the log
         # Downscaled JPEG copies, base64-encoded between markers, so reviewers whose network blocks artifact
@@ -171,6 +182,22 @@ jobs:
           "$adb" shell cmd uimode night yes
           "$adb" shell settings put global animator_duration_scale 0
           "$adb" shell am start -W -n $act; sleep 2; shot 08-reduce-motion-home
+          "$adb" shell settings put global animator_duration_scale 1
+          # Live appearance change: open in light, switch the system to dark while the screen is showing.
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell cmd uimode night no
+          "$adb" shell am start -W -n $act --es microastra.previewRoute Telescope; sleep 5
+          "$adb" shell cmd uimode night yes; sleep 4; shot 09-live-switch-to-dark-telescope
+          # Large font scale, both themes.
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell settings put system font_scale 2.0
+          "$adb" shell am start -W -n $act --ez microastra.skipLaunch true; sleep 5; shot 10-home-largest-text-dark
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell am start -W -n $act --es microastra.previewRoute Microscope; sleep 5; shot 10-microscope-largest-text-dark
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell cmd uimode night no
+          "$adb" shell am start -W -n $act --es microastra.previewRoute Settings; sleep 5; shot 10-settings-largest-text-light
+          "$adb" shell settings put system font_scale 1.0
           ls -la "$out"
       - name: Print screenshots into the log
         # Downscaled JPEG copies, base64-encoded between markers (see the iOS job).

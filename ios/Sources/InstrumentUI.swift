@@ -251,7 +251,7 @@ struct InstrumentSegments<T: Hashable>: View {
                 } label: {
                     Text(option.1).font(.footnote.weight(.semibold))
                         .foregroundColor(on ? (colors.dark ? colors.background : .white) : colors.secondaryText)
-                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .background {
                             if on { Capsule().fill(accent).matchedGeometryEffect(id: "seg", in: ns) }
                         }
@@ -261,9 +261,8 @@ struct InstrumentSegments<T: Hashable>: View {
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
             }
         }
-        .padding(4)
+        .padding(3)
         .background(Capsule().fill(colors.dark ? colors.elevated : colors.hairline.opacity(0.5)))
-        .frame(minHeight: 44)
     }
 }
 
@@ -330,21 +329,22 @@ struct ObservationViewport<Content: View>: View {
                     HStack(alignment: .top) {
                         StatusChip(text: sourceBadge, tone: live ? (instrument == .microscope ? .micro : .cosmic) : (synthetic ? .caution : .micro))
                             .environment(\.colorScheme, .dark)
+                            .background(Capsule().fill(.black.opacity(0.85)))
                         Spacer()
                         if !live {
                             Text(InstrumentFormat.zoom(zoom))
                                 .font(.system(.footnote, design: .monospaced).weight(.semibold))
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 9).padding(.vertical, 5)
-                                .background(Capsule().fill(.black.opacity(0.45)))
+                                .background(Capsule().fill(.black.opacity(0.85)))
                         }
                     }
                     Spacer()
                     HStack {
                         Text(live ? "Live preview · not saved until you capture" : "Display only · not optical magnification")
-                            .font(.caption2.weight(.medium)).foregroundColor(.white.opacity(0.8))
+                            .font(.caption2.weight(.medium)).foregroundColor(.white)
                             .padding(.horizontal, 9).padding(.vertical, 5)
-                            .background(Capsule().fill(.black.opacity(0.45)))
+                            .background(Capsule().fill(.black.opacity(0.85)))
                         Spacer()
                     }
                 }
