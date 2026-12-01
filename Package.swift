@@ -1,0 +1,12 @@
+// swift-tools-version: 5.9
+import PackageDescription
+let package = Package(
+    name: "MicroAstraFoundation",
+    platforms: [.iOS(.v16), .macOS(.v13)],
+    products: [.library(name: "MicroAstraFoundation", targets: ["MicroAstraFoundation"])],
+    targets: [
+        .target(name: "MicroAstraCore", path: "core", exclude: ["tests"], sources: ["src/foundation.cpp"], publicHeadersPath: "include"),
+        .target(name: "MicroAstraFoundation", dependencies: ["MicroAstraCore"], path: "ios/Sources"),
+        .testTarget(name: "FoundationTests", dependencies: ["MicroAstraFoundation"], path: "ios/Tests")
+    ], cxxLanguageStandard: .cxx20
+)
