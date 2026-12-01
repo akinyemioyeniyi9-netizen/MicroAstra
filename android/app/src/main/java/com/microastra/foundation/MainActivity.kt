@@ -27,6 +27,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ripple
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -110,16 +113,17 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
                 (fadeOut(tween(ms/2))+scaleOut(tween(ms,easing=FastOutSlowInEasing),targetScale=if(forward)1.06f else 0.92f))
         },label="route"){current->
             if(current==HOME) HomeScreen{route=it}
-            else ScreenScaffold(current,onBack={route=HOME}){
+            else ScreenScaffold(current,instrument=current=="Microscope"||current=="Telescope",onBack={route=HOME}){
                 when(current){
                     "Laboratory"->Gallery(store)
                     "Settings"->SettingsContent()
-                    else->InstrumentScreen(Instrument.valueOf(current),store,foreground)
+                    else->InstrumentStudio(Instrument.valueOf(current),store,foreground)
                 }
             }
         }
     }
 }
+/** Home: one compact hero, the two instruments as primary actions, and quiet secondary entries. */
 @Composable private fun HomeScreen(open:(String)->Unit){
     val colors=LocalBrandColors.current
     // A point of light runs cell -> lens -> star every 4 s; frozen off-path (hidden) when motion is reduced.
@@ -127,26 +131,43 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     val breathe by rememberLoop(periodMs=5_000,frozen=0.5f)
     Box(Modifier.fillMaxSize()){
         DepthField()
-        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=24.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
-            BrandLockup(markSize=30.dp,fontSize=22.sp)
-            Text("COMPUTATIONAL OPTICAL IMAGING",style=BrandLabel,color=colors.secondaryText)
-            Box(Modifier.fillMaxWidth().height(260.dp).tilt3D(),contentAlignment=Alignment.Center){
-                Canvas(Modifier.width(300.dp).height(180.dp).semantics{contentDescription="MicroAstra logo. Drag to tilt."}){
+        Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=8.dp),verticalArrangement=Arrangement.spacedBy(18.dp)){
+            Row(verticalAlignment=Alignment.CenterVertically){
+                BrandLockup(markSize=26.dp,fontSize=20.sp,modifier=Modifier.semantics{heading()})
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(48.dp).clip(CircleShape).clickable(role=Role.Button,onClickLabel="Open Settings"){open("Settings")}.semantics{contentDescription="Settings"},contentAlignment=Alignment.Center){
+                    GlyphIcon(Glyph.GEAR,colors.text,size=20.dp)
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(170.dp).tilt3D(),contentAlignment=Alignment.Center){
+                Canvas(Modifier.width(260.dp).height(150.dp).semantics{contentDescription="MicroAstra logo. Drag to tilt."}){
                     val glow=0.55f+0.35f*kotlin.math.sin(breathe*2f*Math.PI).toFloat()
                     drawFocalEye(colors,glow=glow,photon=if(travel<0f)-1f else travel*1.5f-0.25f)
                 }
             }
-            Text("From the microscopic\nto the cosmic.",style=MaterialTheme.typography.displaySmall,color=colors.text)
-            Text("Two instruments, one private, offline laboratory on your phone.",style=MaterialTheme.typography.bodyLarge,color=colors.secondaryText)
+            Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+                Text("From the microscopic\nto the cosmic.",style=MaterialTheme.typography.displaySmall.copy(fontSize=30.sp),color=colors.text)
+                Text("ONE LENS · TWO WORLDS",style=BrandLabel.copy(letterSpacing=1.6.sp),color=colors.secondaryText)
+            }
             Row(horizontalArrangement=Arrangement.spacedBy(12.dp),modifier=Modifier.fillMaxWidth()){
                 InstrumentCard(Instrument.Microscope,"Microscope","Close-up viewer",Modifier.weight(1f)){open("Microscope")}
-                InstrumentCard(Instrument.Telescope,"Telescope","Night-sky viewer",Modifier.weight(1f)){open("Telescope")}
+                InstrumentCard(Instrument.Telescope,"Telescope","Distant viewer",Modifier.weight(1f)){open("Telescope")}
             }
-            Row(horizontalArrangement=Arrangement.spacedBy(12.dp),modifier=Modifier.fillMaxWidth()){
-                SecondaryTile("Laboratory","Your local observations",Modifier.weight(1f)){open("Laboratory")}
-                SecondaryTile("Settings","Privacy and engine",Modifier.weight(1f)){open("Settings")}
+            val interaction=remember{MutableInteractionSource()}
+            GlassPanel(Modifier.fillMaxWidth().pressScale(interaction),corner=18.dp){
+                Row(Modifier.fillMaxWidth().clickable(interactionSource=interaction,indication=ripple(),role=Role.Button,onClickLabel="Open Laboratory"){open("Laboratory")}.padding(14.dp).semantics(mergeDescendants=true){},
+                    verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(colors.cosmic.copy(alpha=.12f)),contentAlignment=Alignment.Center){GlyphIcon(Glyph.GRID,colors.cosmic,size=16.dp)}
+                    Column(Modifier.weight(1f)){
+                        Text("Laboratory",style=MaterialTheme.typography.titleMedium,color=colors.text)
+                        Text("Your saved originals, on this device",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+                    }
+                    GlyphIcon(Glyph.RIGHT,colors.secondaryText,size=14.dp)
+                }
             }
-            Text("Offline · On-device storage · No account",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText,modifier=Modifier.fillMaxWidth(),textAlign=TextAlign.Center)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp,Alignment.CenterHorizontally)){
+                StatusChip("Offline");StatusChip("On-device");StatusChip("No account")
+            }
         }
     }
 }
@@ -156,153 +177,180 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     val interaction=remember{MutableInteractionSource()}
     val phase by rememberLoop(periodMs=if(instrument==Instrument.Microscope)14_000 else 20_000)
     val accent=if(instrument==Instrument.Microscope)colors.micro else colors.cosmic
-    GlassPanel(modifier.pressScale(interaction).heightIn(min=188.dp),corner=24.dp,accent=true){
-        Column(Modifier.fillMaxWidth().clickable(interactionSource=interaction,indication=ripple(color=accent),role=Role.Button,onClickLabel="Open $title"){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);onClick()}.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-            Canvas(Modifier.size(64.dp)){
+    GlassPanel(modifier.pressScale(interaction).heightIn(min=168.dp),corner=24.dp,accent=true){
+        Column(Modifier.fillMaxWidth().clickable(interactionSource=interaction,indication=ripple(color=accent),role=Role.Button,onClickLabel="Open $title"){haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove);onClick()}.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            Canvas(Modifier.size(56.dp)){
                 if(instrument==Instrument.Microscope)drawMicroscopeGlyph(colors.text,accent,phase) else drawTelescopeGlyph(colors.text,accent,phase)
             }
             Spacer(Modifier.weight(1f,fill=false))
             Text(title,style=MaterialTheme.typography.titleLarge,color=colors.text)
-            Text(subtitle,style=MaterialTheme.typography.bodyMedium,color=colors.secondaryText)
+            Row(verticalAlignment=Alignment.CenterVertically){
+                Text(subtitle,style=MaterialTheme.typography.bodyMedium,color=colors.secondaryText,modifier=Modifier.weight(1f))
+                GlyphIcon(Glyph.ARROW_OUT,accent,size=14.dp)
+            }
         }
     }
 }
-@Composable private fun SecondaryTile(title:String,subtitle:String,modifier:Modifier,onClick:()->Unit){
+/** Compact top bar (back, title, mark or status) over a scrolling body. */
+@Composable private fun ScreenScaffold(title:String,instrument:Boolean,onBack:()->Unit,content:@Composable ColumnScope.()->Unit){
     val colors=LocalBrandColors.current
-    val interaction=remember{MutableInteractionSource()}
-    GlassPanel(modifier.pressScale(interaction),corner=18.dp){
-        Column(Modifier.fillMaxWidth().clickable(interactionSource=interaction,indication=ripple(),role=Role.Button,onClickLabel="Open $title",onClick=onClick).heightIn(min=48.dp).padding(16.dp)){
-            Text(title,style=MaterialTheme.typography.titleMedium,color=colors.text)
-            Text(subtitle,style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+    Column(Modifier.fillMaxSize().safeDrawingPadding()){
+        Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role=Role.Button,onClickLabel="Back to Home",onClick=onBack).semantics{contentDescription="Back to Home"},contentAlignment=Alignment.Center){
+                GlyphIcon(Glyph.BACK,colors.text,size=20.dp)
+            }
+            Text(title,style=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.SemiBold),color=colors.text,textAlign=TextAlign.Center,modifier=Modifier.weight(1f).semantics{heading()})
+            Box(Modifier.widthIn(min=48.dp),contentAlignment=Alignment.CenterEnd){
+                if(instrument){
+                    if(BuildConfig.CAPTURE_VALIDATION_ENABLED)StatusChip("Camera ready",if(title=="Microscope")ChipTone.MICRO else ChipTone.COSMIC)
+                    else StatusChip("Restricted",ChipTone.RESTRICTED,Glyph.LOCK)
+                } else Canvas(Modifier.width(44.dp).height(28.dp)){drawFocalEye(colors)}
+            }
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+            content()
         }
     }
 }
-@Composable private fun ScreenScaffold(title:String,onBack:()->Unit,content:@Composable ColumnScope.()->Unit){
+@Composable private fun SettingsGroup(title:String,content:@Composable ColumnScope.()->Unit){
+    Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+        SectionLabel(title,Modifier.padding(horizontal=4.dp))
+        GlassPanel(Modifier.fillMaxWidth(),corner=18.dp){Column(content=content)}
+    }
+}
+@Composable private fun SettingsRow(glyph:Glyph,title:String,detail:String,trailing:@Composable ()->Unit={}){
     val colors=LocalBrandColors.current
-    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(horizontal=20.dp,vertical=12.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
-        Row(verticalAlignment=Alignment.CenterVertically){
-            OutlinedButton(onClick=onBack,modifier=Modifier.heightIn(min=48.dp)){Text("‹  Back to Home")}
-            Spacer(Modifier.weight(1f))
-            Canvas(Modifier.width(44.dp).height(28.dp)){drawFocalEye(colors)}
+    Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(14.dp).semantics(mergeDescendants=true){},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+        GlyphIcon(glyph,colors.micro,size=20.dp)
+        Column(Modifier.weight(1f)){
+            Text(title,style=MaterialTheme.typography.titleSmall.copy(fontWeight=FontWeight.SemiBold),color=colors.text)
+            Text(detail,style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
         }
-        Text(title.uppercase(),style=BrandLabel,color=colors.secondaryText)
-        Text(title,style=MaterialTheme.typography.headlineMedium,color=colors.text,modifier=Modifier.semantics{heading()})
-        content()
+        trailing()
     }
 }
 @Composable private fun SettingsContent(){
     val colors=LocalBrandColors.current
-    Text("Privacy: observations are stored in this app only. No account, upload or analytics.")
-    Text("Camera capture validation: "+if(BuildConfig.CAPTURE_VALIDATION_ENABLED) "enabled for authorised testing" else "restricted")
-    Text("Engine interface: "+(EngineBridge.version()?.toString()?:"unavailable"))
-    Text("Scientific processing, RAW, GPU and AI are not enabled.")
-    Text("Scientific AI: unavailable. No model or runtime approved. Recognition, structure detection, quality feedback, camera optimisation and AI confidence are not validated. No AI-generated observations. Collect independent evidence before attempting identification.")
-    AdvancedControlsView()
-    Text("Use system text size, screen reader and appearance settings.")
-    Text("Visual effects are decorative brand graphics. They are not observations, reference images or scientific results.",color=colors.secondaryText,style=MaterialTheme.typography.bodySmall)
-}
-@Composable private fun InstrumentScreen(instrument:Instrument,store:ObservationStore,foreground:Boolean){
-    val context=LocalContext.current
-    var acknowledged by remember{mutableStateOf(false)}
-    var permission by remember{mutableStateOf(false)}
-    var requested by remember{mutableStateOf(false)}
-    var status by remember{mutableStateOf("Camera not started.")}
-    var result by remember{mutableStateOf("")}
-    var ready by remember{mutableStateOf(false)}
-    var opened by remember{mutableStateOf(false)}
-    val launcher=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
-        permission=granted;requested=true;opened=granted
-        if(!granted)status="Camera permission denied. You can retry or change permission in system settings."
+    SettingsGroup("Privacy"){
+        SettingsRow(Glyph.LOCK,"Stays on this device","No account, upload or analytics.")
+        SettingsRow(Glyph.GRID,"Camera",if(BuildConfig.CAPTURE_VALIDATION_ENABLED)"Capture validation enabled for authorised testing." else "Restricted pending device and governance validation."){
+            if(BuildConfig.CAPTURE_VALIDATION_ENABLED)StatusChip("Enabled",ChipTone.MICRO) else StatusChip("Restricted",ChipTone.RESTRICTED,Glyph.LOCK)
+        }
     }
-    val camera=remember(instrument){StandardCamera(context,{message,available->status=message;ready=available},{bytes->
-        result=runCatching{store.save(instrument,bytes);"Original saved to Laboratory."}.getOrElse{"Storage failed; original was not saved."}
-    })}
-    DisposableEffect(camera){onDispose{camera.close()}}
-    LaunchedEffect(foreground){if(!foreground){camera.close();ready=false;opened=false;acknowledged=false}}
-    SafetyCallout("Safety: never point your eyes or camera at the Sun. Solar observation is excluded. Software warnings do not provide eye or sensor protection.")
-    Text("Camera permission is needed only to preview and capture a standard photo. Originals are stored locally until you delete them.")
-    Text("Display zoom and optical resolution are not assessed. No scientific measurements.")
-    if(instrument==Instrument.Microscope)MicroscopeWorkspace(store)
-    else TelescopeWorkspace(store)
-    Row{Checkbox(checked=acknowledged,onCheckedChange={acknowledged=it;if(!it){opened=false;camera.close();ready=false}});Text("I will use this camera only for safe, non-solar observation.",modifier=Modifier.padding(top=12.dp))}
-    if(!BuildConfig.CAPTURE_VALIDATION_ENABLED) Text("Live camera access is restricted pending device and governance validation.")
-    Button(enabled=BuildConfig.CAPTURE_VALIDATION_ENABLED&&acknowledged&&foreground&&!opened,onClick={
-        if(context.checkSelfPermission(Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED){permission=true;opened=true}
-        else launcher.launch(Manifest.permission.CAMERA)
-    },modifier=Modifier.heightIn(min=48.dp)){Text(if(requested&&!permission)"Retry camera permission" else "Start camera")}
-    if(CaptureGate.canOpen(BuildConfig.CAPTURE_VALIDATION_ENABLED,acknowledged,permission,foreground)&&opened){
-        AndroidView(factory={ctx->TextureView(ctx).apply{
-            surfaceTextureListener=object:TextureView.SurfaceTextureListener{
-                override fun onSurfaceTextureAvailable(t:SurfaceTexture,w:Int,h:Int){camera.open(this@apply)}
-                override fun onSurfaceTextureSizeChanged(t:SurfaceTexture,w:Int,h:Int){}
-                override fun onSurfaceTextureDestroyed(t:SurfaceTexture):Boolean{camera.close();ready=false;return true}
-                override fun onSurfaceTextureUpdated(t:SurfaceTexture){}
-            }
-        }},modifier=Modifier.fillMaxWidth().height(280.dp))
-        OutlinedButton(onClick={camera.close();opened=false;ready=false},modifier=Modifier.heightIn(min=48.dp)){Text("Stop camera")}
+    SettingsGroup("Processing"){
+        SettingsRow(Glyph.GEAR,"Engine interface","Shared C++ engine on this device."){
+            Text(EngineBridge.version()?.let{"v$it"}?:"unavailable",fontFamily=FontFamily.Monospace,fontSize=13.sp,color=colors.secondaryText)
+        }
+        SettingsRow(Glyph.GEAR,"RAW, GPU and scientific processing","Not enabled."){StatusChip("Off",ChipTone.RESTRICTED)}
+        SettingsRow(Glyph.GEAR,"Scientific AI","Unavailable. No model or runtime approved; recognition and AI confidence are not validated. No AI-generated observations."){StatusChip("Off",ChipTone.RESTRICTED)}
     }
-    Text(status)
-    Button(onClick={camera.capture()},enabled=ready&&opened&&foreground&&acknowledged&&permission&&BuildConfig.CAPTURE_VALIDATION_ENABLED,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Capture original")}
-    if(result.isNotEmpty())Text(result)
+    DetailCard("Capture planning",Glyph.GEAR,"Read-only lens, focus and exposure inventory"){AdvancedControlsView()}
+    SettingsGroup("Accessibility"){
+        SettingsRow(Glyph.ARROW_OUT,"Appearance and text","Follows your system appearance, text size and screen reader.")
+        SettingsRow(Glyph.ARROW_OUT,"Motion","Follows the system Remove animations setting.")
+    }
+    Text("Visual effects are decorative brand graphics. They are not observations, reference images or scientific results.",color=colors.secondaryText,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(horizontal=4.dp))
 }
+/** Laboratory: a grid of saved originals; selecting one opens a focused detail view. */
 @Composable private fun Gallery(store:ObservationStore){
+    val colors=LocalBrandColors.current
     var items by remember{mutableStateOf(emptyList<Observation>())}
+    var thumbs by remember{mutableStateOf(emptyMap<String,android.graphics.Bitmap>())}
     var error by remember{mutableStateOf("")}
     var selected by remember{mutableStateOf<Observation?>(null)}
-    var deleting by remember{mutableStateOf<Observation?>(null)}
     var filter by remember{mutableStateOf(LaboratoryFilter.ALL)}
-    var note by remember{mutableStateOf("")}
-    var showDraft by remember{mutableStateOf(false)}
-    fun clearSelection(){selected=null;note="";showDraft=false}
     fun refresh(){
-        clearSelection()
+        selected=null
         runCatching{store.list()}.onSuccess{items=it;error=""}.onFailure{items=emptyList();error="Local storage unavailable."}
+        thumbs=items.take(60).mapNotNull{item->observationThumbnail(item,240)?.let{item.id to it}}.toMap()
     }
     LaunchedEffect(Unit){refresh()}
-    Text("Personal Scientific Laboratory",style=MaterialTheme.typography.titleLarge)
-    Text("Local observation history • capture provenance unverified")
-    Text("Filter by instrument")
-    LaboratoryFilter.entries.forEach{f->
-        OutlinedButton(onClick={filter=f;clearSelection()},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
-            Text((if(filter==f)"Selected: " else "")+when(f){LaboratoryFilter.ALL->"All";LaboratoryFilter.MICROSCOPE->"Microscope";LaboratoryFilter.TELESCOPE->"Telescope"})
-        }
-    }
-    OutlinedButton(onClick={refresh()},modifier=Modifier.heightIn(min=48.dp)){Text("Refresh history")}
-    if(error.isNotEmpty())Text(error)
+    BackHandler(selected!=null){selected=null}
+    val current=selected
+    if(current!=null){LabDetail(store,current,onClose={selected=null},onDeleted={refresh()},onError={error=it});return}
     val visible=LaboratoryRecord.history(items,filter)
-    if(visible.isEmpty())Text("No observations in this filter.")
-    for(item in visible){
-        OutlinedButton(onClick={clearSelection();selected=item},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("${item.instrument.name} · ${DateFormat.getDateTimeInstance().format(Date(item.createdMillis))}")}
-    }
-    selected?.let{item->
-        val bitmap=remember(item.id){runCatching{
-            val bounds=BitmapFactory.Options().apply{inJustDecodeBounds=true}
-            BitmapFactory.decodeFile(item.file.path,bounds)
-            require(bounds.outWidth>0&&bounds.outHeight>0)
-            var sample=1
-            while(maxOf(bounds.outWidth,bounds.outHeight).toLong()>1024L*sample)sample*=2
-            BitmapFactory.decodeFile(item.file.path,BitmapFactory.Options().apply{inSampleSize=sample})?.takeIf{it.width<=1024&&it.height<=1024}
-        }.getOrNull()}
-        Text("Local stored original • capture provenance unverified")
-        if(bitmap!=null)Image(bitmap.asImageBitmap(),contentDescription="Saved original observation display preview",modifier=Modifier.fillMaxWidth().heightIn(max=280.dp),contentScale=ContentScale.Fit)
-        else Text("Image could not be displayed.")
-        ScientificIntegrityPanel(store,item)
-        if(bitmap!=null){
-            Text("Temporary notebook — user-entered notes, not verified observations")
-            OutlinedTextField(value=note,onValueChange={note=LaboratoryRecord.boundedNote(it)},label={Text("Observation note")},modifier=Modifier.fillMaxWidth(),minLines=3)
-            Text("${note.length}/500 UTF-16 units. Not saved; cleared on selection, refresh or leaving Laboratory.")
-            OutlinedButton(onClick={showDraft=!showDraft},modifier=Modifier.heightIn(min=48.dp)){Text(if(showDraft)"Hide draft" else "Preview report draft")}
-            if(showDraft)Text(LaboratoryRecord.report(item,note))
+    Row(verticalAlignment=Alignment.CenterVertically){
+        Column(Modifier.weight(1f)){
+            Text("${visible.size} ${if(visible.size==1)"original" else "originals"}",style=MaterialTheme.typography.headlineSmall.copy(fontWeight=FontWeight.SemiBold),color=colors.text)
+            Text("Stored on this device · provenance unverified",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
         }
-        OutlinedButton(onClick={deleting=item},modifier=Modifier.heightIn(min=48.dp)){Text("Delete original and metadata")}
+        RoundIconButton(Glyph.REFRESH,"Refresh history"){refresh()}
     }
-    Text("Persistent notebook, spatial annotation, original-versus-processed comparison, measurement records, scientific reports, export and licensed reference downloads are restricted. No upload or telemetry introduced.")
-    deleting?.let{item->AlertDialog(onDismissRequest={deleting=null},title={Text("Delete observation?")},text={Text("The original and associated metadata will be deleted from local storage.")},confirmButton={TextButton(onClick={deleting=null;val ok=runCatching{store.delete(item.id)}.getOrDefault(false);if(ok){refresh()}else error="Deletion failed."}){Text("Delete")}},dismissButton={TextButton(onClick={deleting=null}){Text("Cancel")}})}
+    InstrumentSegments(LaboratoryFilter.entries.map{it to when(it){LaboratoryFilter.ALL->"All";LaboratoryFilter.MICROSCOPE->"Microscope";LaboratoryFilter.TELESCOPE->"Telescope"}},filter,colors.micro){filter=it;selected=null}
+    if(error.isNotEmpty())Text(error,style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+    if(visible.isEmpty()){
+        Column(Modifier.fillMaxWidth().padding(vertical=40.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Canvas(Modifier.width(120.dp).height(68.dp)){drawFocalEye(colors)}
+            Text("No observations in this filter",style=MaterialTheme.typography.titleMedium,color=colors.text)
+            Text("Originals you capture in the Microscope or Telescope appear here.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText,textAlign=TextAlign.Center)
+        }
+    }else{
+        visible.chunked(2).forEach{row->
+            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                row.forEach{item->LabTile(item,thumbs[item.id],Modifier.weight(1f)){selected=item}}
+                if(row.size==1)Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+    DetailCard("Restricted laboratory features",Glyph.LOCK,"Notebook, annotation, comparison, measurements, export"){
+        Text("Persistent notebook, spatial annotation, original-versus-processed comparison, measurement records, scientific reports, export and licensed reference downloads are restricted. No upload or telemetry introduced.")
+    }
 }
-@Composable private fun SafetyCallout(text:String){
-    val dark=LocalBrandColors.current.dark
-    val (bg,fg)=if(dark) Color(0x33FCD34D) to Color(0xFFFCD34D) else Color(0x1A8A4C00) to Color(0xFF8A4C00)
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(bg).border(1.dp,fg.copy(alpha=0.5f),RoundedCornerShape(16.dp)).padding(16.dp)){
-        Text(text,style=MaterialTheme.typography.bodyLarge,color=if(dark)Color(0xFFFDF3C7) else Color(0xFF3D2200))
+@Composable private fun LabTile(item:Observation,thumb:android.graphics.Bitmap?,modifier:Modifier,onClick:()->Unit){
+    val colors=LocalBrandColors.current
+    val accent=if(item.instrument==Instrument.Microscope)colors.micro else colors.cosmic
+    val interaction=remember{MutableInteractionSource()}
+    val shape=RoundedCornerShape(16.dp)
+    Column(modifier.pressScale(interaction).clip(shape).background(if(colors.dark)colors.elevated else colors.surface).border(1.dp,colors.hairline,shape)
+        .clickable(interactionSource=interaction,indication=ripple(),role=Role.Button,onClick=onClick)
+        .semantics(mergeDescendants=true){contentDescription="${item.instrument.name} original, ${InstrumentFormat.date(item.createdMillis)}"}){
+        Box(Modifier.fillMaxWidth().height(128.dp).background(Color.Black),contentAlignment=Alignment.Center){
+            if(thumb!=null)Image(thumb.asImageBitmap(),contentDescription=null,contentScale=ContentScale.Crop,modifier=Modifier.fillMaxSize())
+            else GlyphIcon(Glyph.GRID,Color.White.copy(alpha=.6f),size=22.dp)
+        }
+        Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
+            Text(item.instrument.name,fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=colors.text,modifier=Modifier.weight(1f))
+        }
+        Text(InstrumentFormat.date(item.createdMillis),fontSize=11.sp,color=colors.secondaryText,maxLines=1,modifier=Modifier.padding(start=10.dp,end=10.dp,bottom=10.dp))
     }
+}
+@Composable private fun LabDetail(store:ObservationStore,item:Observation,onClose:()->Unit,onDeleted:()->Unit,onError:(String)->Unit){
+    val colors=LocalBrandColors.current
+    val bitmap=remember(item.id){observationThumbnail(item,1024)}
+    var note by remember(item.id){mutableStateOf("")}
+    var showDraft by remember(item.id){mutableStateOf(false)}
+    var deleting by remember{mutableStateOf(false)}
+    var display by remember(item.id){mutableStateOf(TelescopeDisplay())}
+    Row(verticalAlignment=Alignment.CenterVertically){
+        TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("‹ All originals")}
+        Spacer(Modifier.weight(1f))
+        StatusChip(item.instrument.name,if(item.instrument==Instrument.Microscope)ChipTone.MICRO else ChipTone.COSMIC)
+    }
+    ObservationViewport(item.instrument,"Local original · display only",synthetic=false,live=false,zoom=display.zoom,panX=display.x,panY=display.y,
+        allowPan=item.instrument==Instrument.Telescope,description="Saved ${item.instrument.name.lowercase()} original, display preview",
+        onTransform={z,x,y->val zoomed=display.zoomBy(z-display.zoom);display=zoomed.pan(x-zoomed.x,y-zoomed.y)},modifier=Modifier.height(340.dp)){
+        if(bitmap!=null)Image(bitmap.asImageBitmap(),contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
+        else Text("Image could not be displayed.",color=Color.White.copy(alpha=.8f),style=MaterialTheme.typography.bodySmall)
+    }
+    StatusChip(InstrumentFormat.date(item.createdMillis))
+    DetailCard("Scientific integrity",Glyph.LOCK,"Local original · provenance unverified"){ScientificIntegrityPanel(store,item)}
+    if(bitmap!=null){
+        GlassPanel(Modifier.fillMaxWidth(),corner=18.dp){
+            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Row{
+                    Text("Note",style=MaterialTheme.typography.titleSmall.copy(fontWeight=FontWeight.SemiBold),color=colors.text,modifier=Modifier.weight(1f))
+                    Text("${note.length}/${LaboratoryRecord.MAX_NOTE_UNITS}",fontFamily=FontFamily.Monospace,fontSize=12.sp,color=colors.secondaryText)
+                }
+                OutlinedTextField(value=note,onValueChange={note=LaboratoryRecord.boundedNote(it)},label={Text("Observation note")},modifier=Modifier.fillMaxWidth(),minLines=3)
+                Text("Your words, not verified observations. Not saved; cleared when you close this original.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+                TextButton(onClick={showDraft=!showDraft},modifier=Modifier.heightIn(min=48.dp)){Text(if(showDraft)"Hide report draft" else "Preview report draft")}
+                if(showDraft)Text(LaboratoryRecord.report(item,note),fontFamily=FontFamily.Monospace,fontSize=12.sp,color=colors.text)
+            }
+        }
+    }
+    OutlinedButton(onClick={deleting=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Delete original and metadata")}
+    if(deleting)AlertDialog(onDismissRequest={deleting=false},title={Text("Delete observation?")},text={Text("The original and associated metadata will be deleted from local storage.")},
+        confirmButton={TextButton(onClick={deleting=false;val ok=runCatching{store.delete(item.id)}.getOrDefault(false);if(ok)onDeleted() else onError("Deletion failed.")}){Text("Delete")}},
+        dismissButton={TextButton(onClick={deleting=false}){Text("Cancel")}})
 }

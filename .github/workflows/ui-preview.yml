@@ -57,8 +57,21 @@ jobs:
           done
           xcrun simctl ui "$UDID" appearance light
           xcrun simctl launch "$UDID" $id -microastra.skipLaunch; sleep 4; shot 06-home-light; xcrun simctl terminate "$UDID" $id
-          xcrun simctl launch "$UDID" $id -microastra.previewRoute Microscope; sleep 4; shot 07-microscope-light; xcrun simctl terminate "$UDID" $id
+          for r in Microscope Telescope Laboratory Settings; do
+            xcrun simctl launch "$UDID" $id -microastra.previewRoute "$r"; sleep 4
+            shot "07-$(echo $r | tr A-Z a-z)-light"; xcrun simctl terminate "$UDID" $id
+          done
           ls -la "$out"
+      - name: Print screenshots into the log
+        # Downscaled JPEG copies, base64-encoded between markers, so reviewers whose network blocks artifact
+        # downloads can still recover the exact runtime screenshots from the job log.
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/ios-screens"
+          for f in *.png; do
+            sips -Z 900 -s format jpeg -s formatOptions 72 "$f" --out "${f%.png}.jpg" > /dev/null
+            echo "=====BEGIN ${f%.png}.jpg====="; base64 -i "${f%.png}.jpg" | fold -w 3000; echo "=====END ${f%.png}.jpg====="
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() }}
         with:
@@ -148,13 +161,26 @@ jobs:
           "$adb" shell cmd uimode night no
           "$adb" shell am start -W -n $act --ez microastra.skipLaunch true; sleep 5; shot 06-home-light
           "$adb" shell am force-stop com.microastra.foundation
-          "$adb" shell am start -W -n $act --es microastra.previewRoute Microscope; sleep 5; shot 07-microscope-light
+          for r in Microscope Telescope Laboratory Settings; do
+            "$adb" shell am force-stop com.microastra.foundation
+            "$adb" shell am start -W -n $act --es microastra.previewRoute "$r"; sleep 5
+            shot "07-$(echo $r | tr A-Z a-z)-light"
+          done
           # System "Remove animations": the launch sequence must be skipped and Home shown at once.
           "$adb" shell am force-stop com.microastra.foundation
           "$adb" shell cmd uimode night yes
           "$adb" shell settings put global animator_duration_scale 0
           "$adb" shell am start -W -n $act; sleep 2; shot 08-reduce-motion-home
           ls -la "$out"
+      - name: Print screenshots into the log
+        # Downscaled JPEG copies, base64-encoded between markers (see the iOS job).
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/android-screens"
+          for f in *.png; do
+            if command -v convert > /dev/null; then convert "$f" -resize 900x900 -quality 72 "${f%.png}.jpg"; else cp "$f" "${f%.png}.jpg"; fi
+            echo "=====BEGIN ${f%.png}.jpg====="; base64 -w 3000 "${f%.png}.jpg"; echo "=====END ${f%.png}.jpg====="
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: ${{ !cancelled() }}
         with:

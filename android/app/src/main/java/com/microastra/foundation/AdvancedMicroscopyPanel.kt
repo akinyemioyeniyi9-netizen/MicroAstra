@@ -10,13 +10,16 @@ import androidx.compose.ui.unit.dp
     var note by remember(sourceId,sourceAvailable){mutableStateOf("")}
     var selected by remember{mutableStateOf(MicroscopyOperation.FOCUS_STACK)}
     var evidence by remember(sourceId,sourceAvailable){mutableStateOf(MicroscopyEvidence())}
-    Text("Advanced microscopy",style=MaterialTheme.typography.titleLarge)
-    Text("Research readiness only. Focus stacking, reconstruction, correction, calibrated measurements, cell counting and 3D analysis are not available.")
+    val colors=LocalBrandColors.current
+    Text("Research readiness only. Focus stacking, reconstruction, correction, calibrated measurements, cell counting and 3D analysis are not available.",color=colors.secondaryText)
     Text(if(sourceId==null)"Practice note — synthetic pattern, not a specimen." else if(sourceAvailable)"Observation note — user-entered, unverified." else "Original unavailable — notes disabled.")
     OutlinedTextField(value=note,onValueChange={note=MicroscopyNote.bounded(it)},enabled=sourceId==null||sourceAvailable,label={Text("Temporary observation note")},modifier=Modifier.fillMaxWidth(),maxLines=4)
-    Text("${note.length}/500 UTF-16 units. Notes are temporary and cleared on source change; not measurements, identifications or saved image annotations.")
-    OutlinedButton(onClick={note=""},modifier=Modifier.heightIn(min=48.dp)){Text("Clear note")}
-    Text("Evidence checklist (self-reported, not verified)",style=MaterialTheme.typography.titleMedium)
+    Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+        Text("Temporary; cleared on source change. Not a measurement or identification.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText,modifier=Modifier.weight(1f))
+        Text("${note.length}/500",fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+        TextButton(onClick={note=""},modifier=Modifier.heightIn(min=48.dp)){Text("Clear")}
+    }
+    SectionLabel("Evidence checklist · self-reported")
     val fields=listOf("Original capture provenance","Capture geometry","Focus evidence","Known-scale reference","Uncertainty evidence","Resolved structure evidence","Multiple views or focus-plane evidence")
     val values=listOf(evidence.original,evidence.geometry,evidence.focus,evidence.scaleReference,evidence.uncertainty,evidence.resolvedStructures,evidence.multipleViews)
     fields.forEachIndexed{i,label->
@@ -28,12 +31,10 @@ import androidx.compose.ui.unit.dp
             Text(label,modifier=Modifier.padding(top=12.dp))
         }
     }
-    Text("Select a research operation:")
-    MicroscopyOperation.entries.forEach{op->
-        OutlinedButton(onClick={selected=op},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text((if(selected==op)"Selected: " else "")+op.name.lowercase().replace('_',' '))}
-    }
+    SectionLabel("Research operation")
+    OptionMenu(MicroscopyOperation.entries.map{it to it.name.lowercase().replace('_',' ').replaceFirstChar{c->c.uppercase()}},selected){selected=it}
     val missing=MicroscopyReadiness.missing(selected,evidence)
     Text(if(missing.isEmpty())"All planning items marked present, but none verified." else "Missing planning evidence: "+missing.joinToString("; "))
     Text("Restricted — only validated calibration at matching geometry and focus and sufficiently resolved structures could support physical measurements or counts. Display zoom does not qualify.")
-    Button(onClick={},enabled=MicroscopyReadiness.available(selected),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Run analysis (restricted)")}
+    OutlinedButton(onClick={},enabled=MicroscopyReadiness.available(selected),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Run analysis (restricted)")}
 }

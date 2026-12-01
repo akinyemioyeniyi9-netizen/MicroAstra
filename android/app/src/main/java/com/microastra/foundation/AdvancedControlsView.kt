@@ -16,39 +16,41 @@ import androidx.compose.ui.unit.dp
     var focus by remember{mutableStateOf("")}
     var iso by remember{mutableStateOf("")}
     var exposure by remember{mutableStateOf("")}
-    Text("Advanced capture planning",style=MaterialTheme.typography.titleLarge)
-    Text("Read-only device inventory. No camera session, sensor sampling or scientific capture is activated. Reported support is not tested support.")
+    val colors=LocalBrandColors.current
+    Text("Read-only device inventory. No camera session, sensor sampling or scientific capture is activated. Reported support is not tested support.",color=colors.secondaryText)
     OutlinedButton(onClick={
         val r=DeviceCapabilities.inspect(context); report=r; selected=r.cameras.firstOrNull()?.id
         focus="";iso="";exposure="";burst="1";preferRaw=false
-    },modifier=Modifier.heightIn(min=48.dp)){Text("Inspect device capabilities")}
+    },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Inspect device capabilities")}
     report?.let{r->
-        Text("Accelerometer: ${r.accelerometer.name}; gyroscope: ${r.gyroscope.name}")
+        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+            StatusChip("Accelerometer ${r.accelerometer.name.lowercase().replace('_',' ')}")
+            StatusChip("Gyroscope ${r.gyroscope.name.lowercase().replace('_',' ')}")
+        }
         r.issues.forEach{Text(it)}
         if(r.cameras.isEmpty())Text("No rear camera capabilities available.")
-        r.cameras.forEach{p->
-            OutlinedButton(onClick={selected=p.id;focus="";iso="";exposure="";burst="1";preferRaw=false},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
-                Text((if(selected==p.id)"Selected: " else "")+p.label)
-            }
-        }
+        if(r.cameras.isNotEmpty())InstrumentSegments(r.cameras.map{it.id to it.label},selected?:r.cameras[0].id,colors.micro){selected=it;focus="";iso="";exposure="";burst="1";preferRaw=false}
         r.cameras.firstOrNull{it.id==selected}?.let{p->
-            Text("Original JPEG: ${p.jpeg.name}; RAW: ${p.raw.name}; burst: ${p.burst.name}")
-            Text("Reported focal lengths (mm): "+p.focalLengthsMm.joinToString().ifEmpty{"unknown"})
-            Row{Checkbox(checked=preferRaw,onCheckedChange={preferRaw=it});Text("Prefer RAW where confirmed",Modifier.padding(top=12.dp))}
+            Text("JPEG ${p.jpeg.name.lowercase()} · RAW ${p.raw.name.lowercase()} · burst ${p.burst.name.lowercase()}",color=colors.secondaryText)
+            Text("Reported focal lengths: "+p.focalLengthsMm.joinToString{InstrumentFormat.significant(it.toDouble())+" mm"}.ifEmpty{"unknown"},color=colors.secondaryText)
+            Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){Text("Prefer RAW where confirmed",Modifier.weight(1f));Switch(checked=preferRaw,onCheckedChange={preferRaw=it})}
             OutlinedTextField(burst,{burst=it},label={Text("Requested frames (1–8)")},singleLine=true)
-            p.focus?.let{Text("Focus range ${it.min} to ${it.max} ${p.focusUnit}");OutlinedTextField(focus,{focus=it},label={Text("Manual focus, blank for auto")},singleLine=true)}
-            p.iso?.let{Text("ISO ${it.min} to ${it.max}");OutlinedTextField(iso,{iso=it},label={Text("Manual ISO, blank for auto")},singleLine=true)}
-            p.exposureNs?.let{Text("Exposure ${it.min} to ${it.max} ns");OutlinedTextField(exposure,{exposure=it},label={Text("Exposure ns, blank for auto")},singleLine=true)}
+            p.focus?.let{Text("Focus ${InstrumentFormat.significant(it.min)} to ${InstrumentFormat.significant(it.max)} · ${p.focusUnit}",color=colors.secondaryText);OutlinedTextField(focus,{focus=it},label={Text("Manual focus, blank for auto")},singleLine=true)}
+            p.iso?.let{Text("${InstrumentFormat.iso(it.min)} to ${Math.round(it.max)}",color=colors.secondaryText);OutlinedTextField(iso,{iso=it},label={Text("Manual ISO, blank for auto")},singleLine=true)}
+            p.exposureNs?.let{Text("Exposure ${InstrumentFormat.exposure(it.min)} to ${InstrumentFormat.exposure(it.max)}",color=colors.secondaryText);OutlinedTextField(exposure,{exposure=it},label={Text("Exposure ns, blank for auto")},singleLine=true)}
             val count=burst.toIntOrNull()
             val invalid=count==null||listOf(focus,iso,exposure).any{it.isNotBlank()&&it.toDoubleOrNull()==null}
             if(invalid)Text("Enter valid numeric values.")
             else{
                 val result=AdvancedCapturePlan.review(p,CaptureRequestPlan(p.id,preferRaw,count!!,focus.toDoubleOrNull(),iso.toDoubleOrNull(),exposure.toDoubleOrNull()))
-                Text(if(result.valid)"Plan structurally valid; not approved for capture." else "Plan requires correction.")
-                Text("Proposed original format: "+(result.format?.name?:"unavailable"))
-                (result.issues+result.notes).forEach{Text(it)}
+                Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                    StatusChip(if(result.valid)"Structurally valid" else "Needs correction",if(result.valid)ChipTone.MICRO else ChipTone.CAUTION)
+                    StatusChip("Format "+(result.format?.name?:"unavailable"))
+                }
+                if(result.valid)Text("Not approved for capture.",color=colors.secondaryText)
+                (result.issues+result.notes).forEach{Text("• "+it)}
             }
-            Button(onClick={},enabled=false,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Advanced capture restricted")}
+            OutlinedButton(onClick={},enabled=false,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Advanced capture restricted")}
         }
     }
 }
