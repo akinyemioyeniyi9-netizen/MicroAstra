@@ -54,7 +54,14 @@ jobs:
           "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
           "$RUNNER_TEMP/gradle-9.6.1/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:dependencies --configuration debugRuntimeClasspath
   ios-app:
-    runs-on: macos-26
+    # Standard (free for public repositories) GitHub-hosted Intel macOS 15 image.
+    # On 1 December 2026 every job targeting the arm64 macOS pool (macos-15 and
+    # macos-26) was rejected by GitHub with "The job was not acquired by Runner
+    # of type hosted even after multiple attempts" plus the notice "Due to
+    # capacity constraints, jobs targeting macOS arm64 runners may experience
+    # longer queue times". macos-15-intel draws from the separate x86_64 pool and
+    # carries the same macOS 15 / Xcode toolchain as the last green macos-15 runs.
+    runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
