@@ -12,6 +12,7 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: python3 -m unittest discover -s validation/b02 -p 'test_*.py'
       - run: python3 validation/b02/dependency_screen.py
   runtime-host-smoke:
     runs-on: ubuntu-latest
@@ -63,10 +64,10 @@ jobs:
           cd b02-baseline/android
           set -o pipefail
           "$RUNNER_TEMP/gradle-8.9/bin/gradle" --no-daemon -I "$GITHUB_WORKSPACE/validation/b02/collect_graph.gradle" microastraDependencyInventory | tee "$RUNNER_TEMP/b02-graph.log"
-      - name: Exact graph licence and vulnerability screen
+      - name: Verify historical adverse evidence (not clearance)
         run: |
           grep '^GRAPH_COORD ' "$RUNNER_TEMP/b02-graph.log" | cut -d' ' -f2- | sort -u > "$RUNNER_TEMP/b02-graph-coordinates.txt"
-          python3 validation/b02/dependency_screen.py "$RUNNER_TEMP/b02-graph-coordinates.txt"
+          python3 validation/b02/dependency_screen.py "$RUNNER_TEMP/b02-graph-coordinates.txt" --historical-baseline validation/b02/historical-b02-findings.json
   candidate-build-graph:
     runs-on: ubuntu-latest
     timeout-minutes: 15

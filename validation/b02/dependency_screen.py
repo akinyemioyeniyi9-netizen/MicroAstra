@@ -1,12 +1,17 @@
 """Bounded source/POM and OSV screen of the observed B2 runtime graph.
 Does not constitute a complete SBOM, legal review, or security clearance.
 """
-import concurrent.futures, json, urllib.request, urllib.error, xml.etree.ElementTree as ET, pathlib, sys, datetime
+import argparse, concurrent.futures, json, urllib.request, urllib.error, xml.etree.ElementTree as ET, pathlib, sys, datetime
+from historical_evidence import verify_historical
 ROOT=pathlib.Path(__file__).resolve().parent
-source=pathlib.Path(sys.argv[1]) if len(sys.argv)>1 else ROOT/"runtime-coordinates.txt"
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("coordinates", nargs="?", type=pathlib.Path, default=ROOT/"runtime-coordinates.txt")
+parser.add_argument("--historical-baseline", type=pathlib.Path, help="Reproduce known adverse findings on the archived B2 commit; never use for a current candidate")
+args=parser.parse_args()
+source=args.coordinates
 coords=[x for x in source.read_text().splitlines() if x and not x.startswith("#")]
 assert coords and len(set(coords))==len(coords)
-if len(sys.argv)==1:assert len(coords)==80
+if source==ROOT/"runtime-coordinates.txt":assert len(coords)==80
 def request(url, data=None):
     req=urllib.request.Request(url,data=data,headers={"User-Agent":"MicroAstra-dependency-validation/1.0","Content-Type":"application/json"})
     with urllib.request.urlopen(req,timeout=20) as r:return r.read()
@@ -57,4 +62,16 @@ except Exception as exc:
     print("OSV INCOMPLETE:",repr(exc))
     sys.exit(2)
 print("No inference of vulnerability absence outside the queried OSV coverage. Missing licences and all findings require review.")
-if matched!=len(coords) or findings:sys.exit(3)
+if args.historical_baseline:
+    expected=json.loads(args.historical_baseline.read_text())
+    try:
+        verify_historical(expected,coords,records,findings)
+    except ValueError as exc:
+        print("HISTORICAL EVIDENCE MISMATCH:",str(exc))
+        sys.exit(4)
+    print(f"HISTORICAL ADVERSE EVIDENCE VERIFIED: {len(coords)} coordinates; {len(findings)} advisory matches; {len(coords)-matched} missing licence metadata record(s).")
+    print("Historical evidence reproduction passed; the archived dependency graph itself is NOT security- or licence-cleared.")
+elif matched!=len(coords) or findings:
+    sys.exit(3)
+else:
+    print("Current graph screen passed within queried Maven/OSV scope only.")
