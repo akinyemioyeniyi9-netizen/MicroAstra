@@ -7,6 +7,10 @@ int main(void) {
     ma_summary_v1 out={sizeof out,MA_ABI_VERSION,0,0};
     ma_context *ctx=NULL;
     CHECK(ma_abi_version()==1);
+    uint64_t flags=0;
+    CHECK(ma_query_capabilities(1,&flags)==MA_OK && flags==7);
+    CHECK(ma_query_capabilities(2,&flags)==MA_UNSUPPORTED && flags==0);
+    CHECK(ma_query_capabilities(1,NULL)==MA_INVALID_ARGUMENT);
     CHECK(ma_context_create(NULL)==MA_INVALID_ARGUMENT);
     CHECK(ma_context_create(&ctx)==MA_OK && ctx);
     CHECK(ma_validate_frame(NULL)==MA_INVALID_ARGUMENT);

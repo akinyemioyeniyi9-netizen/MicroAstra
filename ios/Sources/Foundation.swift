@@ -1,6 +1,10 @@
 import MicroAstraCore
 public enum EngineBridge {
     public static var abiVersion: UInt32 { ma_abi_version() }
+    public static var capabilityFlags: UInt64 {
+        var flags: UInt64 = 0
+        return ma_query_capabilities(ma_abi_version(), &flags) == 0 ? flags : 0
+    }
 }
 #if canImport(AVFoundation) && canImport(SwiftUI) && os(iOS)
 import AVFoundation
@@ -21,6 +25,7 @@ public struct FoundationView: View {
                 Text("MicroAstra").font(.largeTitle.weight(.semibold))
                 Text("Research foundation • capture not yet available")
                 Text("Engine interface v\(EngineBridge.abiVersion)")
+                Text(EngineBridge.capabilityFlags == 7 ? "CPU reference available; GPU and AI not enabled" : "Engine capabilities unavailable")
                 Text("Camera identifiers: \(CameraInventory.read().count); RAW capability not assessed")
                 Button("Microscope — unavailable") {}.disabled(true).frame(minHeight: 44)
                 Button("Telescope — unavailable") {}.disabled(true).frame(minHeight: 44)

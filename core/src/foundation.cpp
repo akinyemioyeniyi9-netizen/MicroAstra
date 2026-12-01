@@ -4,10 +4,17 @@
 #include <new>
 struct ma_context { std::atomic<bool> cancelled{false}; };
 extern "C" uint32_t ma_abi_version(void) { return MA_ABI_VERSION; }
+extern "C" ma_status ma_query_capabilities(uint32_t requested_abi, uint64_t *out_flags) {
+    if (!out_flags) return MA_INVALID_ARGUMENT;
+    *out_flags=0;
+    if (requested_abi != MA_ABI_VERSION) return MA_UNSUPPORTED;
+    *out_flags=MA_CAP_REFERENCE_SUMMARY | MA_CAP_GRAY8 | MA_CAP_CPU;
+    return MA_OK;
+}
 extern "C" ma_status ma_context_create(ma_context **out) {
     if (!out) return MA_INVALID_ARGUMENT;
     *out = new(std::nothrow) ma_context;
-    return *out ? MA_OK : MA_UNSUPPORTED;
+    return *out ? MA_OK : MA_OUT_OF_MEMORY;
 }
 extern "C" void ma_context_destroy(ma_context *ctx) { delete ctx; }
 extern "C" void ma_context_cancel(ma_context *ctx) {
