@@ -28,8 +28,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Verify Gradle distribution
         run: |
-          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-8.9-bin.zip -o "$RUNNER_TEMP/gradle.zip"
-          echo "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
       - name: Build Android foundation
         working-directory: android
@@ -47,8 +47,8 @@ jobs:
             manager="$ANDROID_HOME/cmdline-tools/19.0/bin/sdkmanager"
           fi
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
-          "$RUNNER_TEMP/gradle-8.9/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:dependencies --configuration debugRuntimeClasspath
+          "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
+          "$RUNNER_TEMP/gradle-9.6.1/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:dependencies --configuration debugRuntimeClasspath
   ios-app:
     runs-on: macos-15
     timeout-minutes: 15

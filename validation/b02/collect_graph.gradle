@@ -1,0 +1,56 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import groovy.json.JsonOutput
+gradle.projectsEvaluated {
+    def root = gradle.rootProject
+    root.tasks.register("microastraDependencyInventory") {
+        doLast {
+            def coords = new TreeSet<String>()
+            def artifacts = new TreeMap<String,Map>()
+            def configurations = []
+            root.allprojects.each { p ->
+                def build = p.buildscript.configurations.findByName("classpath")
+                if (build != null && build.canBeResolved) configurations << [p.path + ":buildscript",build]
+                ["debugRuntimeClasspath","releaseRuntimeClasspath"].each { n ->
+                    def cfg=p.configurations.findByName(n)
+                    if(cfg!=null && cfg.canBeResolved) configurations << [p.path+":"+n,cfg]
+                }
+            }
+            configurations.each { pair ->
+                def (label,cfg)=pair
+                println("GRAPH_CONFIGURATION "+label)
+                cfg.incoming.resolutionResult.allComponents.each { c ->
+                    if(c.id instanceof ModuleComponentIdentifier) coords.add(c.id.group+":"+c.id.module+":"+c.id.version)
+                }
+                cfg.incoming.artifacts.artifacts.each { a ->
+                    def id=a.id.componentIdentifier
+                    if(!(id instanceof ModuleComponentIdentifier)) return
+                    def f=a.file
+                    def k=id.group+":"+id.module+":"+id.version+":"+f.name
+                    if(!artifacts.containsKey(k)) {
+                        def digest=MessageDigest.getInstance("SHA-256")
+                        f.withInputStream { stream ->
+                            byte[] buffer=new byte[65536]; int n
+                            while((n=stream.read(buffer))!=-1) digest.update(buffer,0,n)
+                        }
+                        def entries=[]
+                        if(f.name.endsWith(".jar") || f.name.endsWith(".aar") || f.name.endsWith(".zip")) {
+                            new ZipFile(f).withCloseable { zip ->
+                                entries=zip.entries().findAll { e ->
+                                    !e.directory && (e.name =~ /(?i)(^|\/)(LICENSE|LICENCE|NOTICE|COPYING|THIRD[-_ ]PARTY)([._-].*|$)/).find()
+                                }.collect{it.name}.sort()
+                            }
+                        }
+                        artifacts[k]=[coordinate:id.group+":"+id.module+":"+id.version,filename:f.name,sha256:digest.digest().encodeHex().toString(),licenseEntries:entries,bytes:f.length()]
+                    }
+                }
+            }
+            println("GRAPH_COORDINATES "+coords.size())
+            coords.each { println("GRAPH_COORD "+it) }
+            println("GRAPH_ARTIFACTS "+artifacts.size())
+            artifacts.values().each{println("GRAPH_ARTIFACT "+JsonOutput.toJson(it))}
+            if(configurations.isEmpty()||coords.isEmpty()||artifacts.isEmpty())throw new GradleException("Inventory empty")
+        }
+    }
+}
