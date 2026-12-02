@@ -3,143 +3,472 @@ import SwiftUI
 import AVFoundation
 import UIKit
 import ImageIO
+import Combine
+
+enum HomeRoute: String, Hashable, CaseIterable { case microscope = "Microscope", telescope = "Telescope", laboratory = "Laboratory", settings = "Settings" }
 
 public struct FoundationView: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    @State private var launched = false
+    @State private var path: [HomeRoute] = []
     private let store: ObservationStore
+    private let skipLaunchForPreview: Bool
+    private let launchFrameMs: Double?
     public init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         store = ObservationStore(root: base.appendingPathComponent("MicroAstraObservations",isDirectory:true))
+        var route: HomeRoute?
+        var skip = false
+        var frame: Double?
+        #if DEBUG
+        // Debug-only hooks so CI can capture each screen for visual evidence; compiled out of release builds.
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-microastra.previewRoute"), i + 1 < args.count { route = HomeRoute(rawValue: args[i + 1]) }
+        skip = args.contains("-microastra.skipLaunch") || route != nil
+        if let i = args.firstIndex(of: "-microastra.launchFrameMs"), i + 1 < args.count { frame = Double(args[i + 1]) }
+        #endif
+        _path = State(initialValue: route.map { [$0] } ?? [])
+        skipLaunchForPreview = skip
+        launchFrameMs = frame
     }
+    // Decorative motion also pauses in Low Power Mode to save battery; all ambient loops are capped at 30 fps.
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    private var reduced: Bool { MotionPolicy.reduced(system: systemReduceMotion) || lowPower }
     public var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment:.leading,spacing:16) {
-                    Text("Computational Optical Imaging Platform").font(.title2)
-                    Text("From the microscopic to the cosmic.")
-                    ForEach(Instrument.allCases,id:\.self) { instrument in
-                        NavigationLink(instrument.rawValue) { InstrumentView(instrument:instrument,store:store) }.buttonStyle(.borderedProminent).frame(minHeight:44)
+        let colors = BrandColors.resolve(scheme)
+        ZStack {
+            NavigationStack(path: $path) {
+                HomeView { path.append($0) }
+                    .navigationDestination(for: HomeRoute.self) { route in
+                        switch route {
+                        case .microscope: InstrumentStudio(instrument: .microscope, store: store)
+                        case .telescope: InstrumentStudio(instrument: .telescope, store: store)
+                        case .laboratory: GalleryView(store: store)
+                        case .settings: SettingsView()
+                        }
                     }
-                    NavigationLink("Laboratory") { GalleryView(store:store) }.frame(minHeight:44)
-                    NavigationLink("Settings") {
-                        List {
-                            Text("Privacy: observations stay in the app. No account, upload or analytics.")
-                            Text(captureValidationEnabled ? "Capture validation enabled" : "Camera access restricted")
-                            Text("Engine interface v\(EngineBridge.abiVersion)")
-                            Text("RAW, GPU, AI and scientific processing not enabled.")
-                            Text("Scientific AI: unavailable. No model or runtime approved. Recognition, structure detection, quality feedback, camera optimisation and AI confidence are not validated. No AI-generated observations. Collect independent evidence before attempting identification.")
-                            AdvancedControlsView()
-                            Text("Use system appearance, text size and VoiceOver settings.")
-                        }.navigationTitle("Settings")
-                    }.frame(minHeight:44)
-                }.frame(maxWidth:.infinity,alignment:.leading).padding(24)
-            }.navigationTitle("MicroAstra")
-        }.tint(scheme == .dark ? Color(red:130/255,green:168/255,blue:1) : Color(red:10/255,green:92/255,blue:1))
-    }
-}
-private struct InstrumentView: View {
-    let instrument:Instrument
-    let store:ObservationStore
-    @Environment(\.scenePhase) private var scene
-    @StateObject private var camera=StandardCamera()
-    @State private var acknowledged=false
-    @State private var message=""
-    var body:some View{
-        ScrollView{
-            VStack(alignment:.leading,spacing:16){
-                Text("Safety: never point your eyes or camera at the Sun. Solar observation is excluded. Software warnings do not provide eye or sensor protection.").font(.body)
-                Text("Camera permission is needed only to preview and capture a standard photo. Originals are stored locally until you delete them.")
-                Text("Display zoom and optical resolution are not assessed. No scientific measurements.")
-                if instrument == .microscope { MicroscopeWorkspace(store:store) }
-                else { TelescopeWorkspace(store:store) }
-                Toggle("I will use this camera only for safe, non-solar observation.",isOn:$acknowledged)
-                    .onChange(of:acknowledged){if !$0{camera.stop()}}
-                if !captureValidationEnabled { Text("Live camera access is restricted pending device and governance validation.") }
-                Button("Start camera"){camera.requestAndStart(allowed:captureValidationEnabled && acknowledged && scene == .active)}.disabled(!captureValidationEnabled || !acknowledged || scene != .active || camera.active || camera.starting).frame(minHeight:44)
-                if camera.active { CameraPreview(session:camera.session).frame(minHeight:220,idealHeight:280,maxHeight:320).accessibilityLabel("Live standard camera preview")
-                    Button("Stop camera"){camera.stop()}.frame(minHeight:44)
+            }
+            .tint(colors.micro)
+            if let launchFrameMs {
+                LaunchSequenceView(frozenMs: launchFrameMs) {}.zIndex(1)
+            } else if !(launched || reduced || skipLaunchForPreview) {
+                LaunchSequenceView { withAnimation(.easeOut(duration: 0.5)) { launched = true } }
+                    .transition(.opacity)
+                    .zIndex(1)
+            }
+        }
+        .environment(\.brandReduceMotion, reduced)
+        // Once Home has been shown, never replay the launch (e.g. when reduce motion is switched off later).
+        .onAppear {
+            if reduced || skipLaunchForPreview { launched = true }
+            #if DEBUG
+            // Debug-only readiness marker so the screenshot job captures after the first real frame, not the launch screen.
+            if ProcessInfo.processInfo.arguments.contains(where: { $0.hasPrefix("-microastra.") }) {
+                DispatchQueue.main.async {
+                    try? Data("ready".utf8).write(to: FileManager.default.temporaryDirectory.appendingPathComponent("microastra-preview-ready"))
                 }
-                Text(camera.status)
-                Button("Capture original"){
-                    camera.capture{ data in
-                        do { _=try store.save(instrument:instrument,bytes:data);message="Original saved to Laboratory." }
-                        catch { message="Storage failed; original was not saved." }
-                    }
-                }.buttonStyle(.borderedProminent).disabled(!camera.ready || !acknowledged).frame(minHeight:44)
-                if !message.isEmpty{Text(message)}
-            }.padding(24)
-        }.navigationTitle(instrument.rawValue).onDisappear{camera.stop()}
-         .onChange(of:scene){if $0 == .background{acknowledged=false;camera.stop()}}
-    }
-}
-private struct GalleryView: View {
-    let store:ObservationStore
-    @State private var items:[Observation]=[]
-    @State private var selected:Observation?
-    @State private var thumbnail:UIImage?
-    @State private var deleting=false
-    @State private var failureMessage=""
-    @State private var filter=LaboratoryFilter.all
-    @State private var note=""
-    @State private var showDraft=false
-    private func clearSelection(){selected=nil;thumbnail=nil;note="";showDraft=false}
-    private func refresh(){
-        clearSelection()
-        do{items=try store.list();failureMessage=""}catch{items=[];failureMessage="Local storage unavailable."}
-    }
-    private func choose(_ item:Observation){
-        clearSelection();selected=item
-        if let src=CGImageSourceCreateWithURL(item.url as CFURL,nil),
-           let cg=CGImageSourceCreateThumbnailAtIndex(src,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:1024] as CFDictionary),cg.width<=1024,cg.height<=1024{
-            thumbnail=UIImage(cgImage:cg)
+            }
+            #endif
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
     }
-    var body:some View{
-        ScrollView{
-            VStack(alignment:.leading,spacing:16){
-                Text("Personal Scientific Laboratory").font(.title2)
-                Text("Local observation history • capture provenance unverified")
-                Picker("Filter by instrument",selection:$filter){ForEach(LaboratoryFilter.allCases){f in Text(f.rawValue).tag(f)}}
-                    .onChange(of:filter){_ in clearSelection()}
-                Button("Refresh history"){refresh()}.frame(minHeight:44)
-                if !failureMessage.isEmpty{Text(failureMessage)}
-                let visible=LaboratoryRecord.history(items,filter:filter)
-                if visible.isEmpty{Text("No observations in this filter.")}
-                ForEach(visible){item in
-                    Button("\(item.instrument.rawValue) · \(Date(timeIntervalSince1970:Double(item.createdMillis)/1000).formatted())"){choose(item)}.frame(minHeight:44)
-                }
-                if let item=selected{
-                    Text("Local stored original • capture provenance unverified")
-                    if let image=thumbnail{
-                        Image(uiImage:image).resizable().scaledToFit().frame(maxHeight:300).accessibilityLabel("Saved original observation display preview")
-                    }else{Text("Image could not be displayed.")}
-                    ScientificIntegrityPanel(store:store,source:item).id(item.id)
-                    if thumbnail != nil{
-                        Text("Temporary notebook — user-entered notes, not verified observations")
-                        TextEditor(text:Binding(get:{note},set:{note=LaboratoryRecord.boundedNote($0)})).frame(minHeight:100).accessibilityLabel("Observation note")
-                        Text("\(note.utf16.count)/500 UTF-16 units. Not saved; cleared on selection, refresh or leaving Laboratory.")
-                        Button(showDraft ? "Hide draft":"Preview report draft"){showDraft.toggle()}.frame(minHeight:44)
-                        if showDraft{Text(LaboratoryRecord.report(item,note:note))}
+}
+
+
+// MARK: - Home
+
+/// Home: one compact hero, the two instruments as the primary actions, and quiet secondary entries.
+/// Fits a 6.1" iPhone without scrolling at default text size; scrolls only at larger accessibility sizes.
+private struct HomeView: View {
+    var open: (HomeRoute) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.brandReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var heroSize: CGFloat = 30
+    var body: some View {
+        let colors = BrandColors.resolve(scheme)
+        ZStack {
+            colors.background.ignoresSafeArea()
+            ApertureHalo().ignoresSafeArea()
+            DepthField().ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        BrandLockup(markSize: 26, fontSize: 20).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button { open(.settings) } label: {
+                            Image(systemName: "gearshape").font(.body.weight(.semibold)).foregroundColor(colors.text)
+                                .frame(width: 44, height: 44)
+                        }
+                        .buttonStyle(PressScaleStyle())
+                        .accessibilityLabel("Settings")
                     }
-                    Button("Delete original and metadata",role:.destructive){deleting=true}.frame(minHeight:44)
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced)) { timeline in
+                        // A point of light runs cell -> lens -> star every 4 s; hidden when motion is reduced.
+                        let travel = reduced ? -1 : loopPhase(timeline.date, period: 4, reduced: false) * 1.5 - 0.25
+                        let glow = 0.55 + 0.35 * sin(loopPhase(timeline.date, period: 5, reduced: reduced, frozen: 0.5) * 2 * .pi)
+                        Canvas { ctx, size in
+                            drawFocalEye(&ctx, in: CGRect(origin: .zero, size: size), colors: colors, FocalEyeParams(glow: glow, photon: travel))
+                        }
+                        .frame(width: 260, height: 150)
+                    }
+                    .frame(maxWidth: .infinity).frame(height: 170)
+                    .tilt3D()
+                    .accessibilityElement().accessibilityLabel("MicroAstra logo")
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("From the microscopic\nto the cosmic.").font(.system(size: heroSize, weight: .light)).kerning(-0.5).foregroundColor(colors.text)
+                        Text("ONE LENS · TWO WORLDS").font(.brandLabel).kerning(1.6).foregroundColor(colors.secondaryText)
+                    }
+                    // Side by side normally; stacked at accessibility text sizes so nothing truncates.
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+                    layout {
+                        InstrumentCard(route: .microscope, subtitle: "Close-up viewer", open: open)
+                        InstrumentCard(route: .telescope, subtitle: "Distant viewer", open: open)
+                    }
+                    Button { open(.laboratory) } label: {
+                        GlassPanel(corner: 18) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "square.grid.2x2").font(.body.weight(.semibold)).foregroundColor(colors.cosmic)
+                                    .frame(width: 36, height: 36).background(Circle().fill(colors.cosmic.opacity(0.12)))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Laboratory").font(.headline).foregroundColor(colors.text)
+                                    Text("Your saved originals, on this device").font(.footnote).foregroundColor(colors.secondaryText)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundColor(colors.secondaryText)
+                            }
+                            .padding(14)
+                        }
+                    }
+                    .buttonStyle(PressScaleStyle())
+                    .accessibilityElement(children: .combine)
+                    .accessibilityHint("Opens the Laboratory")
+                    let chips = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
+                    chips {
+                        StatusChip(text: "Offline", systemImage: "wifi.slash")
+                        StatusChip(text: "On-device", systemImage: "iphone")
+                        StatusChip(text: "No account", systemImage: "person.crop.circle.badge.xmark")
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                Text("Persistent notebook, spatial annotation, original-versus-processed comparison, measurement records, scientific reports, export and licensed reference downloads are restricted. No upload or telemetry introduced.")
-            }.padding(24)
-        }.navigationTitle("Laboratory").onAppear{refresh()}.onDisappear{clearSelection()}.confirmationDialog("Delete observation?",isPresented:$deleting,titleVisibility:.visible){
-            Button("Delete original and metadata",role:.destructive){
-                if let item=selected{do{try store.delete(id:item.id);refresh()}catch{failureMessage="Deletion failed."}}
+                .padding(.horizontal, 20).padding(.vertical, 8)
             }
-            Button("Cancel",role:.cancel){}
-        }message:{Text("The original and associated metadata will be deleted from local storage.")}
+        }
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
-private struct CameraPreview:UIViewRepresentable {
-    let session:AVCaptureSession
-    func makeUIView(context:Context)->Preview { let view=Preview();view.layerView.session=session;view.layerView.videoGravity = .resizeAspect;return view }
-    func updateUIView(_ uiView:Preview,context:Context){}
-    final class Preview:UIView {
-        override class var layerClass:AnyClass{AVCaptureVideoPreviewLayer.self}
-        var layerView:AVCaptureVideoPreviewLayer{layer as! AVCaptureVideoPreviewLayer}
+
+private struct InstrumentCard: View {
+    let route: HomeRoute
+    let subtitle: String
+    var open: (HomeRoute) -> Void
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.brandReduceMotion) private var reduced
+    var body: some View {
+        let colors = BrandColors.resolve(scheme)
+        let micro = route == .microscope
+        let accent = micro ? colors.micro : colors.cosmic
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            open(route)
+        } label: {
+            GlassPanel(corner: 24, accent: true) {
+                VStack(alignment: .leading, spacing: 8) {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced)) { timeline in
+                        let phase = loopPhase(timeline.date, period: micro ? 14 : 20, reduced: reduced)
+                        Canvas { ctx, size in
+                            if micro { drawMicroscopeGlyph(&ctx, size: size, color: colors.text, accent: accent, phase: phase) }
+                            else { drawTelescopeGlyph(&ctx, size: size, color: colors.text, accent: accent, phase: phase) }
+                        }
+                    }
+                    .frame(width: 56, height: 56)
+                    .accessibilityHidden(true)
+                    Spacer(minLength: 0)
+                    Text(route.rawValue).font(.title3.weight(.semibold)).foregroundColor(colors.text)
+                    HStack(spacing: 4) {
+                        Text(subtitle).font(.subheadline).foregroundColor(colors.secondaryText)
+                        Spacer(minLength: 0)
+                        Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundColor(accent)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, minHeight: 168, alignment: .leading)
+            }
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityLabel("\(route.rawValue). \(subtitle)")
+        .accessibilityHint("Opens the \(route.rawValue)")
+    }
+}
+
+// MARK: - Settings
+
+private struct SettingsView: View {
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let colors = BrandColors.resolve(scheme)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                SettingsGroup(title: "Privacy") {
+                    SettingsRow(icon: "lock.shield", title: "Stays on this device", detail: "No account, upload or analytics.")
+                    SettingsRow(icon: "camera", title: "Camera", detail: captureValidationEnabled ? "Capture validation enabled." : "Restricted pending device and governance validation.") {
+                        StatusChip(text: captureValidationEnabled ? "Enabled" : "Restricted", tone: captureValidationEnabled ? .micro : .restricted,
+                                   systemImage: captureValidationEnabled ? nil : "lock.fill")
+                    }
+                }
+                SettingsGroup(title: "Processing") {
+                    SettingsRow(icon: "cpu", title: "Engine interface", detail: "Shared C++ engine on this device.") {
+                        Text("v\(EngineBridge.abiVersion)").font(.system(.footnote, design: .monospaced)).foregroundColor(colors.secondaryText)
+                    }
+                    SettingsRow(icon: "wand.and.rays", title: "RAW, GPU and scientific processing", detail: "Not enabled.") {
+                        StatusChip(text: "Off", tone: .restricted)
+                    }
+                    SettingsRow(icon: "brain", title: "Scientific AI", detail: "Unavailable. No model or runtime approved; recognition and AI confidence are not validated. No AI-generated observations.") {
+                        StatusChip(text: "Off", tone: .restricted)
+                    }
+                }
+                DetailCard(title: "Capture planning", systemImage: "camera.metering.matrix", summary: "Read-only lens, focus and exposure inventory") {
+                    AdvancedControlsView()
+                }
+                SettingsGroup(title: "Accessibility") {
+                    SettingsRow(icon: "textformat.size", title: "Appearance and text", detail: "Follows your system appearance, text size and VoiceOver.")
+                    SettingsRow(icon: "figure.walk.motion", title: "Motion", detail: "Follows the system Reduce Motion setting.")
+                }
+                Text("Visual effects are decorative brand graphics. They are not observations, reference images or scientific results.")
+                    .font(.caption).foregroundColor(colors.secondaryText).padding(.horizontal, 4)
+            }
+            .padding(16)
+            .scaleShiftEntrance()
+        }
+        .brandScreenBackground()
+        .navigationTitle("Settings")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct SettingsGroup<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel(text: title).padding(.horizontal, 4)
+            GlassPanel(corner: 18) {
+                VStack(alignment: .leading, spacing: 0) { content }
+            }
+        }
+    }
+}
+
+private struct SettingsRow<Trailing: View>: View {
+    let icon: String
+    let title: String
+    let detail: String
+    @ViewBuilder var trailing: Trailing
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var typeSize
+    var body: some View {
+        let colors = BrandColors.resolve(scheme)
+        // At accessibility text sizes the status moves under the text so words are not squeezed.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        layout {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: icon).font(.body.weight(.semibold)).foregroundColor(colors.micro).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundColor(colors.text)
+                    Text(detail).font(.caption).foregroundColor(colors.secondaryText).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            trailing
+        }
+        .padding(14)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+extension SettingsRow where Trailing == EmptyView {
+    init(icon: String, title: String, detail: String) {
+        self.init(icon: icon, title: title, detail: detail) { EmptyView() }
+    }
+}
+
+// MARK: - Laboratory
+
+/// Laboratory: a grid of the user's saved originals. Selecting one opens a focused detail sheet with the
+/// viewer, integrity, a temporary note and the report draft. Nothing here processes or uploads images.
+private struct GalleryView: View {
+    let store: ObservationStore
+    @Environment(\.colorScheme) private var scheme
+    @State private var items: [Observation] = []
+    @State private var thumbs: [UUID: UIImage] = [:]
+    @State private var failureMessage = ""
+    @State private var filter = LaboratoryFilter.all
+    @State private var selected: Observation?
+    private func refresh() {
+        do { items = try store.list(); failureMessage = "" } catch { items = []; failureMessage = "Local storage unavailable." }
+        var t: [UUID: UIImage] = [:]
+        for item in items.prefix(60) { if let img = ObservationImages.thumbnail(item.url, maxPixel: 240) { t[item.id] = img } }
+        thumbs = t
+    }
+    var body: some View {
+        let colors = BrandColors.resolve(scheme)
+        let visible = LaboratoryRecord.history(items, filter: filter)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(visible.count) \(visible.count == 1 ? "original" : "originals")").font(.title2.weight(.semibold)).foregroundColor(colors.text)
+                        Text("Stored on this device · provenance unverified").font(.caption).foregroundColor(colors.secondaryText)
+                    }
+                    Spacer()
+                    RoundIconButton(systemImage: "arrow.clockwise", label: "Refresh history") { refresh() }
+                }
+                InstrumentSegments(options: LaboratoryFilter.allCases.map { ($0, $0.rawValue) }, selection: $filter, accent: colors.micro)
+                if !failureMessage.isEmpty { Text(failureMessage).font(.footnote).foregroundColor(colors.secondaryText) }
+                if visible.isEmpty {
+                    VStack(spacing: 12) {
+                        FocalEyeMark(width: 120, height: 68).opacity(0.8).accessibilityHidden(true)
+                        Text("No observations in this filter").font(.headline).foregroundColor(colors.text)
+                        Text("Originals you capture in the Microscope or Telescope appear here.").font(.footnote).foregroundColor(colors.secondaryText).multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 40)
+                } else {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                        ForEach(visible) { item in
+                            Button { selected = item } label: { LabTile(item: item, thumb: thumbs[item.id]) }
+                                .buttonStyle(PressScaleStyle())
+                                .accessibilityLabel("\(item.instrument.rawValue) original, \(InstrumentFormat.date(item.createdMillis))")
+                        }
+                    }
+                }
+                DetailCard(title: "Restricted laboratory features", systemImage: "lock", summary: "Notebook, annotation, comparison, measurements, export") {
+                    Text("Persistent notebook, spatial annotation, original-versus-processed comparison, measurement records, scientific reports, export and licensed reference downloads are restricted. No upload or telemetry introduced.")
+                }
+            }
+            .padding(16)
+            .scaleShiftEntrance()
+        }
+        .brandScreenBackground()
+        .navigationTitle("Laboratory")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { refresh() }
+        .onChange(of: filter) { _ in selected = nil }
+        .sheet(item: $selected) { item in
+            LabDetail(store: store, item: item) { selected = nil; refresh() }
+        }
+    }
+}
+
+private struct LabTile: View {
+    let item: Observation
+    let thumb: UIImage?
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let colors = BrandColors.resolve(scheme)
+        let accent = item.instrument == .microscope ? colors.micro : colors.cosmic
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                Color.black
+                if let thumb { Image(uiImage: thumb).resizable().scaledToFill() }
+                else { Image(systemName: "photo").foregroundColor(.white.opacity(0.6)) }
+            }
+            .frame(height: 128)
+            .clipped()
+            HStack(spacing: 6) {
+                Circle().fill(accent).frame(width: 6, height: 6)
+                Text(item.instrument.rawValue).font(.caption.weight(.semibold)).foregroundColor(colors.text)
+                Spacer(minLength: 0)
+                Text(InstrumentFormat.date(item.createdMillis)).font(.caption2).foregroundColor(colors.secondaryText).lineLimit(1)
+            }
+            .padding(10)
+        }
+        .background(colors.dark ? colors.elevated : colors.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(colors.hairline, lineWidth: 1))
+    }
+}
+
+private struct LabDetail: View {
+    let store: ObservationStore
+    let item: Observation
+    var dismiss: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    @State private var image: UIImage?
+    @State private var loaded = false
+    @State private var note = ""
+    @State private var showDraft = false
+    @State private var deleting = false
+    @State private var failure = ""
+    @State private var zoom = 1.0
+    @State private var pan = CGSize.zero
+    var body: some View {
+        let colors = BrandColors.resolve(scheme)
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ObservationViewport(instrument: item.instrument, sourceBadge: "Local original · display only", synthetic: false, live: false,
+                                        zoom: $zoom, pan: $pan, allowPan: item.instrument == .telescope,
+                                        accessibilityText: "Saved \(item.instrument.rawValue.lowercased()) original, display preview") {
+                        if let image { Image(uiImage: image).resizable().scaledToFit() }
+                        else if loaded { Text("Image could not be displayed.").font(.footnote).foregroundColor(.white.opacity(0.8)) }
+                    }
+                    .frame(height: 340)
+                    HStack(spacing: 6) {
+                        StatusChip(text: item.instrument.rawValue, tone: item.instrument == .microscope ? .micro : .cosmic)
+                        StatusChip(text: InstrumentFormat.date(item.createdMillis))
+                    }
+                    DetailCard(title: "Scientific integrity", systemImage: "checkmark.seal", summary: "Local original · provenance unverified") {
+                        ScientificIntegrityPanel(store: store, source: item)
+                    }
+                    if image != nil {
+                        GlassPanel(corner: 18) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("Note").font(.subheadline.weight(.semibold)).foregroundColor(colors.text)
+                                    Spacer()
+                                    Text("\(note.utf16.count)/\(LaboratoryRecord.maxNoteUnits)").font(.system(.caption, design: .monospaced)).foregroundColor(colors.secondaryText)
+                                }
+                                TextEditor(text: Binding(get: { note }, set: { note = LaboratoryRecord.boundedNote($0) }))
+                                    .frame(minHeight: 90).scrollContentBackground(.hidden)
+                                    .padding(6).background(RoundedRectangle(cornerRadius: 10).fill(colors.background.opacity(0.6)))
+                                    .accessibilityLabel("Observation note")
+                                Text("Your words, not verified observations. Not saved; cleared when you close this original.").font(.caption).foregroundColor(colors.secondaryText)
+                                Button(showDraft ? "Hide report draft" : "Preview report draft") { showDraft.toggle() }.frame(minHeight: 44)
+                                if showDraft {
+                                    Text(LaboratoryRecord.report(item, note: note)).font(.system(.caption, design: .monospaced)).foregroundColor(colors.text)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                            .padding(14)
+                        }
+                    }
+                    if !failure.isEmpty { Text(failure).font(.footnote).foregroundColor(colors.secondaryText) }
+                    Button(role: .destructive) { deleting = true } label: {
+                        Label("Delete original and metadata", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(16)
+            }
+            .brandScreenBackground()
+            .navigationTitle("Original")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .confirmationDialog("Delete observation?", isPresented: $deleting, titleVisibility: .visible) {
+                Button("Delete original and metadata", role: .destructive) {
+                    do { try store.delete(id: item.id); dismiss() } catch { failure = "Deletion failed." }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("The original and associated metadata will be deleted from local storage.") }
+        }
+        .onAppear {
+            image = ObservationImages.thumbnail(item.url, maxPixel: 1024)
+            loaded = true
+        }
     }
 }
 #endif

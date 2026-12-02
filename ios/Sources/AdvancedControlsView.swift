@@ -1,5 +1,6 @@
 #if os(iOS)
 import SwiftUI
+import UIKit
 import AVFoundation
 import CoreMotion
 
@@ -32,30 +33,45 @@ struct AdvancedControlsView:View{
     @State private var exposure=""
     private func reset(){preferRaw=false;burst="1";focus="";iso="";exposure=""}
     var body:some View{
-        Section("Advanced capture planning"){
-            Text("Read-only inventory. No camera session, sensor sampling or scientific capture is activated. Reported support is not tested support.")
-            Button("Inspect device capabilities"){let r=DeviceReport.inspect();report=r;selected=r.cameras.first?.id;reset()}.frame(minHeight:44)
+        VStack(alignment:.leading,spacing:10){
+            Text("Read-only inventory. No camera session, sensor sampling or scientific capture is activated. Reported support is not tested support.").foregroundColor(.secondary)
+            Button{let r=DeviceReport.inspect();report=r;selected=r.cameras.first?.id;reset()}label:{Label("Inspect device capabilities",systemImage:"magnifyingglass").frame(maxWidth:.infinity,minHeight:44)}.buttonStyle(.bordered)
             if let r=report{
-                Text("Accelerometer: \(r.accelerometer.rawValue); gyroscope: \(r.gyroscope.rawValue)")
+                HStack(spacing:6){
+                    StatusChip(text:"Accelerometer \(r.accelerometer.rawValue)")
+                    StatusChip(text:"Gyroscope \(r.gyroscope.rawValue)")
+                }
                 if r.cameras.isEmpty{Text("No rear camera capabilities available.")}
-                ForEach(r.cameras){p in Button((selected==p.id ? "Selected: ":"")+p.label){selected=p.id;reset()}.frame(minHeight:44)}
+                else{
+                    Picker("Camera",selection:Binding(get:{selected ?? r.cameras[0].id},set:{selected=$0;reset()})){
+                        ForEach(r.cameras){p in Text(p.label).tag(p.id)}
+                    }.pickerStyle(.segmented)
+                }
                 if let p=r.cameras.first(where:{$0.id==selected}){
-                    Text("Original JPEG: \(p.jpeg.rawValue); RAW: \(p.raw.rawValue); burst: \(p.burst.rawValue)")
-                    Text("Original format and burst require a validated photo session.")
+                    Text("JPEG \(p.jpeg.rawValue) · RAW \(p.raw.rawValue) · burst \(p.burst.rawValue). Original format and burst require a validated photo session.").foregroundColor(.secondary)
                     Toggle("Prefer RAW where confirmed",isOn:$preferRaw)
-                    TextField("Requested frames (1–8)",text:$burst).keyboardType(.numberPad)
-                    if let f=p.focus{Text("Focus range \(f.min) to \(f.max) \(p.focusUnit)");TextField("Manual focus, blank for auto",text:$focus).keyboardType(.decimalPad)}
-                    if let i=p.iso{Text("ISO \(i.min) to \(i.max)");TextField("Manual ISO, blank for auto",text:$iso).keyboardType(.decimalPad)}
-                    if let e=p.exposureNs{Text("Exposure \(e.min) to \(e.max) ns");TextField("Exposure ns, blank for auto",text:$exposure).keyboardType(.decimalPad)}
+                    field("Requested frames (1–8)",$burst,.numberPad,nil)
+                    if let f=p.focus{field("Manual focus, blank for auto",$focus,.decimalPad,"Focus \(f.min.formatted(.number.precision(.fractionLength(0...2)))) to \(f.max.formatted(.number.precision(.fractionLength(0...2)))) · \(p.focusUnit)")}
+                    if let i=p.iso{field("Manual ISO, blank for auto",$iso,.decimalPad,"\(InstrumentFormat.iso(i.min)) to \(Int(i.max.rounded()))")}
+                    if let e=p.exposureNs{field("Exposure ns, blank for auto",$exposure,.decimalPad,"Exposure \(InstrumentFormat.exposure(ns:e.min)) to \(InstrumentFormat.exposure(ns:e.max))")}
                     if let count=Int(burst),![focus,iso,exposure].contains(where:{!$0.isEmpty && Double($0)==nil}){
                         let result=AdvancedCapturePlan.review(p,CaptureRequestPlan(cameraId:p.id,preferRaw:preferRaw,frames:count,focus:Double(focus),iso:Double(iso),exposureNs:Double(exposure)))
-                        Text(result.valid ? "Plan structurally valid; not approved for capture.":"Plan requires correction.")
-                        Text("Proposed original format: \(result.format?.rawValue ?? "unavailable")")
-                        ForEach(Array((result.issues+result.notes).enumerated()),id:\.offset){entry in Text(entry.element)}
+                        HStack(spacing:6){
+                            StatusChip(text:result.valid ? "Structurally valid":"Needs correction",tone:result.valid ? .micro:.caution)
+                            StatusChip(text:"Format \(result.format?.rawValue ?? "unavailable")")
+                        }
+                        if result.valid{Text("Not approved for capture.").foregroundColor(.secondary)}
+                        ForEach(Array((result.issues+result.notes).enumerated()),id:\.offset){entry in Text("• "+entry.element)}
                     }else{Text("Enter valid numeric values.")}
-                    Button("Advanced capture restricted"){}.disabled(true).frame(minHeight:44)
+                    Button{}label:{Label("Advanced capture restricted",systemImage:"lock.fill").frame(maxWidth:.infinity,minHeight:44)}.buttonStyle(.bordered).disabled(true)
                 }
             }
+        }
+    }
+    @ViewBuilder private func field(_ prompt:String,_ text:Binding<String>,_ keyboard:UIKeyboardType,_ caption:String?)->some View{
+        VStack(alignment:.leading,spacing:4){
+            if let caption{Text(caption).font(.caption).foregroundColor(.secondary)}
+            TextField(prompt,text:text).keyboardType(keyboard).textFieldStyle(.roundedBorder).frame(minHeight:44)
         }
     }
 }

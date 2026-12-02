@@ -1,2 +1,18 @@
-# Initial design assets
-Vector mark transcribed from the approved optical-M geometry (no generated mark or redesign). Light, dark and monochrome variants share identical paths. Android adaptive icon uses a centered reduced-scale mark, with a separate monochrome layer on API 33+. The central aperture remains negative space. Tokens capture the approved colour, spacing and semantic palette. Editable text-based horizontal and stacked lockups are provided; Inter must be installed from a licensed source for intended rendering (font not bundled). Generate deterministic opaque iOS 1024px icon and 32/48/64/128px samples via python3 design/generate_icons.py. Run python3 design/check_design.py for token contrast and format checks. Visual kerning, final wordmark outlines, actual small-size legibility, native mask rendering and UI accessibility checks remain pending. These assets are candidates, not a completed brand implementation or trademark clearance. No font binaries are included.
+# MicroAstra brand system
+
+The full brand guide is in [BRAND.md](BRAND.md). This folder holds the single source of truth for every brand asset:
+
+| File | Purpose |
+| --- | --- |
+| `tokens.json` | Colour, type, motion, spacing, radius and touch-target tokens |
+| `brand_geometry.py` | Geometry of the Focal Eye mark; every export is generated from it |
+| `generate_icons.py` | Writes the iOS AppIcon, iOS LaunchMark and sample rasters (git-ignored). `--sync` also rewrites the committed SVG logos and Android vectors |
+| `check_design.py` | CI check: contrast, raster formats, vector exports equal the geometry, and Android/iOS token parity |
+| `logo/` | Committed SVG mark (dark, light, monochrome, app icon) and horizontal lockups |
+
+```sh
+python3 design/generate_icons.py --sync   # after changing tokens or geometry
+python3 design/check_design.py
+```
+
+Status: the Focal Eye direction was chosen by the Sponsor on 1 December 2026. They are not trademark-cleared, and no font binaries are bundled (the apps use the platform system font).

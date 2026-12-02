@@ -1,0 +1,257 @@
+name: UI preview evidence
+# Captures real simulator/emulator screenshots of the brand, launch sequence and every screen on both platforms.
+# Evidence only: it does not replace the Foundation contract checks and uses only free GitHub-hosted runners.
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios-screens:
+    # Same free Intel macOS 15 pool as the ios-app job (arm64 capacity issue, 1 December 2026).
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: python3 design/generate_icons.py
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json,sys
+          d=json.load(sys.stdin)["devices"]
+          c=[x for rt,xs in d.items() if "iOS" in rt for x in xs if x["name"].startswith("iPhone") and "Pro" in x["name"] and "Max" not in x["name"]]
+          c=c or [x for rt,xs in d.items() if "iOS" in rt for x in xs if x["name"].startswith("iPhone")]
+          print(c[-1]["udid"])')"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Build for simulator
+        run: xcodebuild -project ios/MicroAstra.xcodeproj -scheme MicroAstra -configuration Debug -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/dd" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+      - name: Build MA Camera Lab for simulator
+        # Simulator build only for layout screenshots; the device IPA path (build_camera_lab.sh) is unchanged.
+        run: xcodebuild -project validation/b17/MicroAstraCameraLab.xcodeproj -scheme MicroAstraCameraLab -configuration Debug -destination "id=${{ steps.sim.outputs.udid }}" -derivedDataPath "$RUNNER_TEMP/dd-lab" ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+      - name: Capture screens
+        env:
+          UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          set -x
+          out="$RUNNER_TEMP/ios-screens"; mkdir -p "$out"
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/MicroAstra.app"
+          id=com.microastra.foundation
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$app"
+          xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 || true
+          shot() { xcrun simctl io "$UDID" screenshot "$out/$1.png"; }
+          data="$(xcrun simctl get_app_container "$UDID" $id data)"
+          marker="$data/tmp/microastra-preview-ready"
+          # Launch with debug arguments, wait until the app has rendered its first real frame (it writes a marker),
+          # let it settle, then capture. Retries once if the app never reports ready.
+          cap() {
+            name="$1"; shift
+            for attempt in 1 2; do
+              rm -f "$marker"
+              xcrun simctl launch "$UDID" $id "$@" > /dev/null
+              for i in $(seq 1 60); do [ -f "$marker" ] && break; sleep 0.5; done
+              if [ -f "$marker" ]; then sleep 3; shot "$name"; xcrun simctl terminate "$UDID" $id; return 0; fi
+              echo "::warning::$name not ready on attempt $attempt"; xcrun simctl terminate "$UDID" $id || true; sleep 3
+            done
+            echo "::error::$name never became ready"; return 1
+          }
+          xcrun simctl ui "$UDID" appearance dark
+          # Warm-up launch so first-launch cost does not affect the captures.
+          xcrun simctl launch "$UDID" $id; sleep 8; xcrun simctl terminate "$UDID" $id
+          # Simulator screenshots take seconds, too slow for the 2.2 s animation, so the real launch view is rendered
+          # held at fixed times (debug-only argument).
+          for ms in 600 1300 2100; do cap "01-launch-${ms}ms" -microastra.launchFrameMs $ms; done
+          cap 04-home-dark -microastra.skipLaunch
+          for r in Microscope Telescope Laboratory Settings; do cap "05-$(echo $r | tr A-Z a-z)-dark" -microastra.previewRoute "$r"; done
+          # Camera layout (debug simulator hook: labelled placeholder, no capture session): preview and shutter together.
+          cap 11-microscope-camera-layout-dark -microastra.previewRoute Microscope -microastra.cameraLayoutPreview
+          xcrun simctl ui "$UDID" appearance light
+          cap 06-home-light -microastra.skipLaunch
+          for r in Microscope Telescope Laboratory Settings; do cap "07-$(echo $r | tr A-Z a-z)-light" -microastra.previewRoute "$r"; done
+          cap 11-telescope-camera-layout-light -microastra.previewRoute Telescope -microastra.cameraLayoutPreview
+          # Live appearance change: open in light, switch the system to dark while the screen is showing.
+          rm -f "$marker"; xcrun simctl launch "$UDID" $id -microastra.previewRoute Telescope > /dev/null
+          for i in $(seq 1 60); do [ -f "$marker" ] && break; sleep 0.5; done; sleep 3
+          xcrun simctl ui "$UDID" appearance dark; sleep 3; shot 09-live-switch-to-dark-telescope
+          xcrun simctl terminate "$UDID" $id
+          # Largest accessibility text size (Dynamic Type), both themes.
+          xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+          cap 10-home-largest-text-dark -microastra.skipLaunch
+          cap 10-microscope-largest-text-dark -microastra.previewRoute Microscope
+          xcrun simctl ui "$UDID" appearance light
+          cap 10-settings-largest-text-light -microastra.previewRoute Settings
+          cap 12-microscope-camera-layout-largest-text-light -microastra.previewRoute Microscope -microastra.cameraLayoutPreview
+          xcrun simctl ui "$UDID" content_size large
+          # MA Camera Lab (separate Bundle 17 app). The simulator has no camera: setup shows no lenses, and the camera
+          # layout uses its simulator-only placeholder hook. No session is started.
+          lab="$RUNNER_TEMP/dd-lab/Build/Products/Debug-iphonesimulator/MicroAstraCameraLab.app"
+          labid=com.microastra.cameralab
+          xcrun simctl install "$UDID" "$lab"
+          labcap() { name="$1"; shift; xcrun simctl launch "$UDID" $labid "$@" > /dev/null; sleep 8; shot "$name"; xcrun simctl terminate "$UDID" $labid || true; sleep 2; }
+          xcrun simctl launch "$UDID" $labid; sleep 8; xcrun simctl terminate "$UDID" $labid || true
+          xcrun simctl ui "$UDID" appearance dark
+          labcap 13-cameralab-setup-dark
+          labcap 13-cameralab-camera-dark -cameralab.layoutPreview
+          labcap 13-cameralab-manual-dark -cameralab.layoutPreview -cameralab.manualPreview
+          xcrun simctl ui "$UDID" appearance light
+          labcap 14-cameralab-setup-light
+          labcap 14-cameralab-camera-light -cameralab.layoutPreview
+          xcrun simctl ui "$UDID" content_size accessibility-extra-extra-extra-large
+          labcap 15-cameralab-camera-largest-text-light -cameralab.layoutPreview -cameralab.manualPreview
+          xcrun simctl ui "$UDID" content_size large
+          ls -la "$out"
+          # Any crash during the run is reported here (none expected).
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i microastra && head -c 6000 ~/Library/Logs/DiagnosticReports/MicroAstra*.ips || echo "No MicroAstra crash reports."
+      - name: Print screenshots into the log
+        # Downscaled JPEG copies, base64-encoded between markers, so reviewers whose network blocks artifact
+        # downloads can still recover the exact runtime screenshots from the job log.
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/ios-screens"
+          for f in *.png; do
+            sips -Z 900 -s format jpeg -s formatOptions 72 "$f" --out "${f%.png}.jpg" > /dev/null
+            echo "=====BEGIN ${f%.png}.jpg====="; base64 -i "${f%.png}.jpg" | fold -w 3000; echo "=====END ${f%.png}.jpg====="
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: ios-screens
+          path: ${{ runner.temp }}/ios-screens
+  android-screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify Gradle distribution
+        run: |
+          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+      - name: Build debug APK and start emulator
+        working-directory: android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          manager="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f 2>/dev/null | sort | tail -n 1 || true)"
+          if [ -z "$manager" ]; then
+            curl --fail --location --silent --show-error https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip -o "$RUNNER_TEMP/android-cli.zip"
+            echo "4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  $RUNNER_TEMP/android-cli.zip" | sha256sum -c -
+            unzip -q "$RUNNER_TEMP/android-cli.zip" -d "$RUNNER_TEMP/android-cli"
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            mv "$RUNNER_TEMP/android-cli/cmdline-tools" "$ANDROID_HOME/cmdline-tools/19.0"
+            manager="$ANDROID_HOME/cmdline-tools/19.0/bin/sdkmanager"
+          fi
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          yes | "$manager" --sdk_root="$ANDROID_HOME" --licenses > /dev/null || true
+          "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" | tail -n 5
+          ls "$ANDROID_HOME/emulator/emulator" "$ANDROID_HOME/system-images/android-35/google_apis/x86_64" > /dev/null
+          avdmanager="$(dirname "$manager")/avdmanager"
+          # Pin the AVD location so avdmanager and the emulator agree on where "ma" lives.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo no | "$avdmanager" create avd -n ma -k "system-images;android-35;google_apis;x86_64" -d pixel_7 -p "$ANDROID_AVD_HOME/ma.avd" --force
+          printf 'avd.ini.encoding=UTF-8\npath=%s\npath.rel=avd/ma.avd\ntarget=android-35\n' "$ANDROID_AVD_HOME/ma.avd" > "$ANDROID_AVD_HOME/ma.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          nohup "$ANDROID_HOME/emulator/emulator" -avd ma -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -accel on -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          sleep 15; tail -n 20 "$RUNNER_TEMP/emulator.log" || true
+          "$RUNNER_TEMP/gradle-9.6.1/bin/gradle" --no-daemon :app:assembleDebug
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+      - name: Capture screens
+        run: |
+          set -x
+          adb="$ANDROID_HOME/platform-tools/adb"
+          out="$RUNNER_TEMP/android-screens"; mkdir -p "$out"
+          # The emulator was started before the Gradle build. If it has exited, show why and start it once more.
+          if ! pgrep -f "emulator.*-avd ma" > /dev/null; then
+            echo "::warning::Emulator not running after the build; last log lines follow and it is restarted."
+            tail -n 60 "$RUNNER_TEMP/emulator.log" || true
+            nohup "$ANDROID_HOME/emulator/emulator" -avd ma -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -accel on -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator2.log" 2>&1 &
+          fi
+          if ! timeout 600 "$adb" wait-for-device; then
+            echo "::error::Emulator never came online."; tail -n 80 "$RUNNER_TEMP"/emulator*.log || true; exit 1
+          fi
+          booted=0
+          for i in $(seq 1 120); do [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && booted=1 && break; sleep 5; done
+          [ "$booted" = 1 ] || { echo "::error::Emulator did not finish booting."; tail -n 80 "$RUNNER_TEMP"/emulator*.log || true; exit 1; }
+          sleep 20
+          "$adb" install -r android/app/build/outputs/apk/debug/app-debug.apk
+          shot() { "$adb" exec-out screencap -p > "$out/$1.png"; }
+          act=com.microastra.foundation/.MainActivity
+          "$adb" shell cmd uimode night yes
+          "$adb" shell settings put global animator_duration_scale 1
+          # Warm-up launch, then a timed cold start for the splash and launch sequence frames.
+          "$adb" shell am start -W -n $act; sleep 8; "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell am start -n $act
+          sleep 0.4; shot 01-system-splash
+          sleep 1.0; shot 02-launch-sequence
+          sleep 1.0; shot 03-launch-wordmark
+          sleep 5;   shot 04-home-dark
+          for r in Microscope Telescope Laboratory Settings; do
+            "$adb" shell am force-stop com.microastra.foundation
+            "$adb" shell am start -W -n $act --es microastra.previewRoute "$r"; sleep 5
+            shot "05-$(echo $r | tr A-Z a-z)-dark"
+          done
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell cmd uimode night no
+          "$adb" shell am start -W -n $act --ez microastra.skipLaunch true; sleep 5; shot 06-home-light
+          "$adb" shell am force-stop com.microastra.foundation
+          for r in Microscope Telescope Laboratory Settings; do
+            "$adb" shell am force-stop com.microastra.foundation
+            "$adb" shell am start -W -n $act --es microastra.previewRoute "$r"; sleep 5
+            shot "07-$(echo $r | tr A-Z a-z)-light"
+          done
+          # System "Remove animations": the launch sequence must be skipped and Home shown at once.
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell cmd uimode night yes
+          "$adb" shell settings put global animator_duration_scale 0
+          "$adb" shell am start -W -n $act; sleep 2; shot 08-reduce-motion-home
+          "$adb" shell settings put global animator_duration_scale 1
+          # Live appearance change: open in light, switch the system to dark while the screen is showing.
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell cmd uimode night no
+          "$adb" shell am start -W -n $act --es microastra.previewRoute Telescope; sleep 5
+          "$adb" shell cmd uimode night yes; sleep 4; shot 09-live-switch-to-dark-telescope
+          # Large font scale, both themes.
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell settings put system font_scale 2.0
+          "$adb" shell am start -W -n $act --ez microastra.skipLaunch true; sleep 5; shot 10-home-largest-text-dark
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell am start -W -n $act --es microastra.previewRoute Microscope; sleep 5; shot 10-microscope-largest-text-dark
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell cmd uimode night no
+          "$adb" shell am start -W -n $act --es microastra.previewRoute Settings; sleep 5; shot 10-settings-largest-text-light
+          # Camera layout (debug-only hook: labelled placeholder, no camera opened): preview and shutter together.
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell am start -W -n $act --es microastra.previewRoute Microscope --ez microastra.cameraLayoutPreview true; sleep 5; shot 12-microscope-camera-layout-largest-text-light
+          "$adb" shell settings put system font_scale 1.0
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell am start -W -n $act --es microastra.previewRoute Telescope --ez microastra.cameraLayoutPreview true; sleep 5; shot 11-telescope-camera-layout-light
+          "$adb" shell am force-stop com.microastra.foundation
+          "$adb" shell cmd uimode night yes
+          "$adb" shell am start -W -n $act --es microastra.previewRoute Microscope --ez microastra.cameraLayoutPreview true; sleep 5; shot 11-microscope-camera-layout-dark
+          ls -la "$out"
+      - name: Print screenshots into the log
+        # Downscaled JPEG copies, base64-encoded between markers (see the iOS job).
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/android-screens"
+          for f in *.png; do
+            if command -v convert > /dev/null; then convert "$f" -resize 900x900 -quality 72 "${f%.png}.jpg"; else cp "$f" "${f%.png}.jpg"; fi
+            echo "=====BEGIN ${f%.png}.jpg====="; base64 -w 3000 "${f%.png}.jpg"; echo "=====END ${f%.png}.jpg====="
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: ${{ !cancelled() }}
+        with:
+          name: android-screens
+          path: ${{ runner.temp }}/android-screens

@@ -22,18 +22,20 @@ import kotlinx.coroutines.withContext
             status=if(value==null)"Current-byte inspection unavailable." else "Current-byte fingerprint only; no trusted capture-time baseline."
         }
     }
-    Text("Scientific integrity",style=MaterialTheme.typography.titleMedium)
-    Text(ScientificIntegrity.origin(source!=null).label)
-    Text("Captured, reconstructed, inferred and external reference imagery are distinct categories. This viewer does not establish capture authenticity or produce reconstructed, inferred or reference observations.")
+    val colors=LocalBrandColors.current
+    StatusChip(ScientificIntegrity.origin(source!=null).label,if(source==null)ChipTone.CAUTION else ChipTone.NEUTRAL)
+    Text("Captured, reconstructed, inferred and reference imagery are distinct categories. This viewer does not establish capture authenticity or produce reconstructed, inferred or reference observations.")
     if(source!=null){
-        OutlinedButton(onClick={request+=1},modifier=Modifier.heightIn(min=48.dp)){Text("Inspect current original bytes")}
-        if(status.isNotEmpty())Text(status)
+        OutlinedButton(onClick={request+=1},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Inspect current original bytes")}
+        if(status.isNotEmpty())Text(status,color=colors.secondaryText)
         snapshot?.let{
-            Text("Stored byte count: ${it.length}")
-            Text("SHA-256: ${it.sha256}")
-            Text("Stored timestamp (epoch ms): ${it.createdMillis}; not a verified sensor time.")
+            Text("${InstrumentFormat.bytes(it.length)} · stored ${InstrumentFormat.date(it.createdMillis)}")
+            SectionLabel("SHA-256")
+            androidx.compose.foundation.text.selection.SelectionContainer{
+                Text(it.sha256,fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,style=MaterialTheme.typography.bodySmall)
+            }
+            Text("Stored time is not a verified sensor time.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
         }
     }
-    Text("Resolution, calibration, uncertainty, measurements, supported-detail verification and confidence maps are unavailable. Unresolved regions must not be treated as resolved.")
-    Text("Display-only transforms do not alter originals. Inspection creates no persistent fingerprint or audit record. Original deletion remains available.")
+    Text("Resolution, calibration, uncertainty, measurements, supported-detail verification and confidence maps are unavailable. Unresolved regions must not be treated as resolved. Display transforms never alter originals, and inspection keeps no record.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
 }

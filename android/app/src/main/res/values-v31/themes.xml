@@ -1,0 +1,11 @@
+<resources>
+  <!-- Android 12+ system splash: animated Focal Eye (cell, rays, lens, focus, star in under 1 s). -->
+  <style name="Theme.MicroAstra.Launch" parent="android:Theme.Material.NoActionBar">
+    <item name="android:windowBackground">@color/brand_abyss</item>
+    <item name="android:statusBarColor">@color/brand_abyss</item>
+    <item name="android:navigationBarColor">@color/brand_abyss</item>
+    <item name="android:windowSplashScreenBackground">@color/brand_abyss</item>
+    <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_animated</item>
+    <item name="android:windowSplashScreenAnimationDuration">900</item>
+  </style>
+</resources>
