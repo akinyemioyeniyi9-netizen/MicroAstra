@@ -192,6 +192,262 @@ struct LabRegistration {
     var aligned: LabGray?
 }
 
+// B18.1B: bounded translation-only pyramid. No calibrated displacement or optical claim.
+struct LabAdaptiveStage {
+    let level, radius, centerX, centerY, dx, dy: Int
+    let score, gap: Double
+    let boundary: Bool
+}
+struct LabAdaptiveResult {
+    var reason = "Adaptive experiment unavailable."
+    var stages: [LabAdaptiveStage] = []
+    var evaluations = 0
+    var elapsed = 0.0
+    var shiftX: Int?
+    var shiftY: Int?
+    var baseline: Double?
+    var aligned: Double?
+    var validationTiles = 0
+    var phase: LabPhaseCandidate?
+    var fractional: LabFractionalScore?
+    var reference: LabGray?
+    var moving: LabGray?
+}
+struct LabPhaseCandidate {
+    let dx, dy: Int
+    let peak: Double
+    let runnerUp: Double
+}
+private struct LabComplex {
+    var re: Double = 0
+    var im: Double = 0
+}
+enum LabPhase {
+    // Fixed-size, zero-padded, Hann-windowed phase correlation. Exploratory cross-check only.
+    private static let side = 128
+    private static func fft(_ a: inout [LabComplex], inverse: Bool) {
+        let n = a.count
+        var j = 0
+        for i in 1..<n {
+            var bit = n >> 1
+            while j & bit != 0 { j ^= bit; bit >>= 1 }
+            j ^= bit
+            if i < j { a.swapAt(i,j) }
+        }
+        var len = 2
+        while len <= n {
+            let angle = (inverse ? 2.0 : -2.0)*Double.pi/Double(len)
+            let wr = cos(angle), wi = sin(angle)
+            for start in stride(from: 0, to: n, by: len) {
+                var ar = 1.0, ai = 0.0
+                for k in 0..<(len/2) {
+                    let u = a[start+k], t = a[start+k+len/2]
+                    let vr = t.re*ar-t.im*ai, vi = t.re*ai+t.im*ar
+                    a[start+k] = LabComplex(re:u.re+vr,im:u.im+vi)
+                    a[start+k+len/2] = LabComplex(re:u.re-vr,im:u.im-vi)
+                    let next = ar*wr-ai*wi
+                    ai = ar*wi+ai*wr; ar = next
+                }
+            }
+            len *= 2
+        }
+        if inverse { for i in a.indices { a[i].re /= Double(n); a[i].im /= Double(n) } }
+    }
+    private static func transform(_ a: inout [LabComplex], inverse: Bool) {
+        for y in 0..<side {
+            var row = Array(a[(y*side)..<((y+1)*side)])
+            fft(&row,inverse:inverse)
+            for x in 0..<side { a[y*side+x] = row[x] }
+        }
+        for x in 0..<side {
+            var column = (0..<side).map { a[$0*side+x] }
+            fft(&column,inverse:inverse)
+            for y in 0..<side { a[y*side+x] = column[y] }
+        }
+    }
+    static func estimate(_ a: LabGray, _ b: LabGray) -> LabPhaseCandidate? {
+        guard a.width == b.width, a.height == b.height, a.width <= 64, a.height <= 64,
+              a.standardDeviation >= 0.01, b.standardDeviation >= 0.01 else { return nil }
+        func spectrum(_ g: LabGray) -> [LabComplex] {
+            var data = [LabComplex](repeating: LabComplex(),count:side*side)
+            let mean = g.mean*255
+            for y in 0..<g.height { for x in 0..<g.width {
+                let wx = 0.5-0.5*cos(2*Double.pi*Double(x)/Double(g.width-1))
+                let wy = 0.5-0.5*cos(2*Double.pi*Double(y)/Double(g.height-1))
+                data[y*side+x].re = (Double(g.pixels[y*g.width+x])-mean)*wx*wy
+            }}
+            transform(&data,inverse:false)
+            return data
+        }
+        let ref = spectrum(a), mov = spectrum(b)
+        var cross = [LabComplex](repeating: LabComplex(),count:side*side)
+        for i in cross.indices {
+            let re = ref[i].re*mov[i].re+ref[i].im*mov[i].im
+            let im = ref[i].re*mov[i].im-ref[i].im*mov[i].re
+            let mag = hypot(re,im)
+            if mag > 1e-9 { cross[i] = LabComplex(re:re/mag,im:im/mag) }
+        }
+        transform(&cross,inverse:true)
+        // Global padded-domain peak; reject ambiguous wrap at Nyquist or nonpositive peak.
+        let order = cross.indices.sorted { cross[$0].re == cross[$1].re ? $0 < $1 : cross[$0].re > cross[$1].re }
+        let i = order[0], x = i%side, y = i/side
+        guard x != side/2, y != side/2, cross[i].re > 0 else { return nil }
+        return LabPhaseCandidate(dx:x > side/2 ? x-side : x,dy:y > side/2 ? y-side : y,
+                                 peak:cross[i].re,runnerUp:cross[order[1]].re)
+    }
+}
+extension LabGray {
+    func half() -> LabGray? {
+        let w = width/2, h = height/2
+        guard w >= 8,h >= 8 else { return nil }
+        var out = [UInt8](); out.reserveCapacity(w*h)
+        for y in 0..<h { for x in 0..<w {
+            let i = 2*y*width+2*x
+            let top: Int = Int(pixels[i]) + Int(pixels[i + 1])
+            let bottom: Int = Int(pixels[i + width]) + Int(pixels[i + width + 1])
+            let average: Int = (top + bottom + 2) / 4
+            out.append(UInt8(average))
+        }}
+        return LabGray(width:w,height:h,pixels:out)
+    }
+    func adaptive(_ b: LabGray, cancelled: () -> Bool = { false }) -> LabAdaptiveResult {
+        let start = ProcessInfo.processInfo.systemUptime
+        var result = LabAdaptiveResult()
+        func finish(_ message: String) -> LabAdaptiveResult {
+            result.reason = message
+            result.elapsed = ProcessInfo.processInfo.systemUptime-start
+            return result
+        }
+        guard width == b.width,height == b.height,width <= 256,height <= 256,
+              width%4 == 0,height%4 == 0,width >= 112,height >= 112,
+              let a1 = half(),let a2 = a1.half(),let b1 = b.half(),let b2 = b1.half()
+        else { return finish("Adaptive experiment requires equal 112–256 px dimensions divisible by four.") }
+        if cancelled() { return finish("Adaptive experiment cancelled.") }
+        result.phase = LabPhase.estimate(a2,b2)
+        if cancelled() { return finish("Adaptive experiment cancelled.") }
+        let cap = 8_000_000
+        // ZNCC cost 1-rho; brightness offset and positive gain invariant on identical sample locations.
+        // Fit uses a fixed grid; tile validation uses a disjoint horizontally offset grid.
+        func score(_ a: LabGray,_ m: LabGray,_ dx: Int,_ dy: Int,_ points: [Int]) -> (cost: Double, mse: Double)? {
+            guard !cancelled(),!points.isEmpty,result.evaluations <= cap-points.count else { return nil }
+            result.evaluations += points.count
+            var sx = 0.0,sy = 0.0,sxx = 0.0,syy = 0.0,sxy = 0.0,err = 0.0
+            let offset = dy*a.width+dx
+            for p in points {
+                let x = Double(a.pixels[p])/255,y = Double(m.pixels[p+offset])/255
+                sx += x; sy += y; sxx += x*x; syy += y*y; sxy += x*y; err += (x-y)*(x-y)
+            }
+            let n = Double(points.count), vx = max(0,sxx-sx*sx/n),vy = max(0,syy-sy*sy/n)
+            guard vx/n >= 0.0001,vy/n >= 0.0001 else { return nil }
+            let corr = max(-1,min(1,(sxy-sx*sy/n)/sqrt(vx*vy)))
+            return (1-corr,err/n)
+        }
+        func points(_ a: LabGray,_ margin: Int,_ step: Int,_ holdout: Bool,_ tile: Int? = nil) -> [Int] {
+            var p: [Int] = []
+            for y in stride(from: margin,to:a.height-margin,by:step) {
+                for x in stride(from:margin,to:a.width-margin,by:step) {
+                    // Each sample cell supplies separate fit and validation pixels.
+                    let xx = x+(holdout ? 1 : 0)
+                    guard xx < a.width-margin else { continue }
+                    if let t = tile, (y >= a.height/2 ? 2 : 0)+(xx >= a.width/2 ? 1 : 0) != t { continue }
+                    p.append(y*a.width+xx)
+                }
+            }
+            return p
+        }
+        func search(_ a: LabGray,_ m: LabGray,_ level: Int,_ cx: Int,_ cy: Int,_ radius: Int,_ maxShift: Int,_ fit: [Int]) -> LabAdaptiveStage? {
+            var costs: [LabShiftScore] = []
+            for dy in (cy-radius)...(cy+radius) { for dx in (cx-radius)...(cx+radius) {
+                guard abs(dx) <= maxShift,abs(dy) <= maxShift else { continue }
+                if cancelled() || result.evaluations > cap-fit.count { return nil }
+                if let s = score(a,m,dx,dy,fit) { costs.append(LabShiftScore(dx:dx,dy:dy,mse:s.cost)) }
+            }}
+            costs.sort {
+                if $0.mse != $1.mse { return $0.mse < $1.mse }
+                if $0.dy != $1.dy { return $0.dy < $1.dy }
+                return $0.dx < $1.dx
+            }
+            guard costs.count >= 2 else { return nil }
+            let best = costs[0]
+            let boundary = abs(best.dx-cx) == radius || abs(best.dy-cy) == radius || abs(best.dx) == maxShift || abs(best.dy) == maxShift
+            return LabAdaptiveStage(level:level,radius:radius,centerX:cx,centerY:cy,dx:best.dx,dy:best.dy,score:best.mse,gap:costs[1].mse-best.mse,boundary:boundary)
+        }
+        // A common support for every expansion at the coarse level; up to ±12 coarse / ±48 fine.
+        let coarseFit = points(a2,12,2,false)
+        guard coarseFit.count >= 16 else { return finish("Insufficient coarse fitting support.") }
+        var coarse: LabAdaptiveStage?
+        for radius in [3,6,12] {
+            guard let stage = search(a2,b2,64,0,0,radius,12,coarseFit) else { return finish("Coarse search stopped: insufficient texture, cancellation or work cap.") }
+            result.stages.append(stage)
+            coarse = stage
+            if !stage.boundary && stage.gap > 0.0001 && stage.score <= 0.4 { break }
+        }
+        guard var best = coarse,!best.boundary,best.gap > 0.0001,best.score <= 0.4 else { return finish("Coarse translation rejected: ambiguous, boundary or weak normalized correlation.") }
+        for (a,m,level,maxShift,step) in [(a1,b1,128,24,2),(self,b,256,48,4)] {
+            let fit = points(a,maxShift,step,false)
+            guard fit.count >= 16,let next = search(a,m,level,best.dx*2,best.dy*2,3,maxShift,fit) else {
+                return finish("Refinement stopped: insufficient texture, cancellation or work cap.")
+            }
+            result.stages.append(next)
+            guard !next.boundary,next.gap > 0.0001,next.score <= 0.4 else { return finish("Refinement rejected: ambiguous, boundary or weak normalized correlation.") }
+            best = next
+        }
+        let dx = best.dx,dy = best.dy
+        // Independent held-out spatial sites, not independent physical ground truth.
+        // Local tile agreement screens for non-translation, including possible rotation or scale changes.
+        for t in 0..<4 {
+            let held = points(self,50,4,true,t)
+            guard held.count >= 12,let center = score(self,b,dx,dy,held),center.cost <= 0.4 else {
+                return finish("Translation unverified: insufficient or weak held-out tile \(t+1).")
+            }
+            var local: [(Int,Int,Double)] = []
+            for yy in (dy-2)...(dy+2) { for xx in (dx-2)...(dx+2) {
+                guard let v = score(self,b,xx,yy,held) else { return finish("Held-out check stopped: texture, cancellation or work cap.") }
+                local.append((xx,yy,v.cost))
+            }}
+            local.sort { $0.2 == $1.2 ? ($0.1 == $1.1 ? $0.0 < $1.0 : $0.1 < $1.1) : $0.2 < $1.2 }
+            guard local[1].2-local[0].2 > 0.0001,abs(local[0].0-dx)<=1,abs(local[0].1-dy)<=1 else {
+                return finish("Translation unverified: held-out tile \(t+1) inconsistent or ambiguous; possible non-translation.")
+            }
+            result.validationTiles += 1
+        }
+        let held = points(self,50,4,true)
+        guard let zero = score(self,b,0,0,held),let aligned = score(self,b,dx,dy,held),
+              aligned.cost <= zero.cost+1e-12 else { return finish("Translation unverified on held-out global support.") }
+        // Optional phase cross-check is exploratory, not a pass criterion. Do not convert it into ground truth.
+        // Half-pixel raw RMSE probe only; interpolation can smooth away disagreement.
+        var fractional = LabFractionalScore(dx:Double(dx),dy:Double(dy),mse:aligned.mse)
+        for fy in [-0.5,0.0,0.5] { for fx in [-0.5,0.0,0.5] where fx != 0 || fy != 0 {
+            if cancelled() || result.evaluations > cap-held.count { return finish("Fractional probe cancelled or work cap reached.") }
+            result.evaluations += held.count
+            let xx = Double(dx)+fx, yy = Double(dy)+fy
+            let ix = Int(floor(xx)),iy = Int(floor(yy)),ax = xx-Double(ix),ay = yy-Double(iy)
+            var error = 0.0
+            for p in held {
+                let q = p+iy*width+ix
+                let top: Double = (1-ax)*Double(b.pixels[q]) + ax*Double(b.pixels[q+1])
+                let bottom: Double = (1-ax)*Double(b.pixels[q+width]) + ax*Double(b.pixels[q+width+1])
+                let v: Double = (1-ay)*top + ay*bottom
+                let d = (Double(pixels[p])-v)/255; error += d*d
+            }
+            let cost = error/Double(held.count)
+            if cost < fractional.mse { fractional = LabFractionalScore(dx:xx,dy:yy,mse:cost) }
+        }}
+        if cancelled() { return finish("Adaptive experiment cancelled.") }
+        result.shiftX = dx; result.shiftY = dy
+        result.baseline = sqrt(zero.mse); result.aligned = sqrt(aligned.mse)
+        result.fractional = fractional
+        var ref: [UInt8] = [],mov: [UInt8] = []
+        for y in 50..<(height-50) { for x in 50..<(width-50) {
+            let p = y*width+x
+            ref.append(pixels[p]);mov.append(b.pixels[p+dy*width+dx])
+        }}
+        result.reference = LabGray(width:width-100,height:height-100,pixels:ref)
+        result.moving = LabGray(width:width-100,height:height-100,pixels:mov)
+        return finish("Translation candidate passed prototype held-out checks; not physical ground truth.")
+    }
+}
+
 // Engineering pair screening only: no calibrated tolerance or independent ground truth.
 struct LabPairSettings {
     let lens: String
@@ -374,6 +630,7 @@ private struct LabStore {
         guard let (e, dir) = all.last else { throw LabError.missing }
         let g = try gray(e, dir)
         var reports: [LabRegistration] = []
+        var adaptive: LabAdaptiveResult?
         var otherHash: String? = nil
         var reason = "Two distinct, matched records are required for a paired diagnostic."
         if all.count >= 2 {
@@ -397,6 +654,12 @@ private struct LabStore {
                     let ref = try gray(p, pd, level: level)
                     let mov = try gray(e, dir, level: level)
                     reports.append(ref.diagnose(mov, level: level))
+                    if level == 256 {
+                        adaptive = ref.adaptive(mov) {
+                            let thermal = ProcessInfo.processInfo.thermalState
+                            return thermal == .serious || thermal == .critical
+                        }
+                    }
                 }
                 reason = "Matched pair screened. Review each scale independently; no independent ground truth."
             } else if p.sha256 == e.sha256 { reason = "Pair rejected: identical original hashes." }
@@ -406,7 +669,7 @@ private struct LabStore {
             else if e.capturedAt.timeIntervalSince(p.capturedAt) <= 0 || e.capturedAt.timeIntervalSince(p.capturedAt) > 120 { reason = "Pair rejected: capture interval outside (0, 120] seconds." }
             else { reason = "Pair rejected: requested/reported settings, modes or provisional tolerance mismatch." }
         }
-        return LabExperiment(gray: g, hash: e.sha256, otherHash: otherHash, reports: reports, reason: reason)
+        return LabExperiment(gray: g, hash: e.sha256, otherHash: otherHash, reports: reports, adaptive: adaptive, reason: reason)
     }
     func clear() throws {
         if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
@@ -418,6 +681,7 @@ private struct LabExperiment {
     let hash: String
     let otherHash: String?
     let reports: [LabRegistration]
+    let adaptive: LabAdaptiveResult?
     let reason: String
     var image: UIImage? { Self.display(gray) }
     static func display(_ gray: LabGray) -> UIImage? {
@@ -929,8 +1193,8 @@ private struct CameraLabView: View {
     // B18.1 offline diagnostic. No camera access, no export or persisted derived images.
     @ViewBuilder private func experimentCard(_ c: LabColors) -> some View {
         LabCard(c: c) {
-            Text("Real JPEG diagnostic · Bundle 18.1A").font(.headline).foregroundColor(c.text)
-            Text("Personal indoor research only. Hash-checked original JPEGs; 128-pixel preview and bounded 128/256/512-pixel registration experiments. Derived grayscale display, not optical or scientific validation. No export or saved derived image.").font(.footnote).foregroundColor(c.secondary)
+            Text("Real JPEG diagnostic · Bundle 18.1B").font(.headline).foregroundColor(c.text)
+            Text("Personal indoor research only. Hash-checked original JPEGs; 128-pixel preview, fixed-scale baseline and adaptive translation experiment. Derived grayscale display, not optical or scientific validation. No export or saved derived image.").font(.footnote).foregroundColor(c.secondary)
             Toggle("I used the same stationary indoor target for the latest records.", isOn: $sameScene)
                 .onChange(of: sameScene) { if !$0 { lab.invalidateExperiment() } }
             Button("Run local JPEG diagnostic") { lab.runExperiment() }
@@ -951,12 +1215,44 @@ private struct CameraLabView: View {
                 Text(report.reason).font(.footnote)
                 Text(String(format: "Latest preview SD %.5f · mean edge difference %.5f", report.gray.standardDeviation, report.gray.meanEdgeDifference))
                     .font(.footnote)
+                if let adaptive = report.adaptive { adaptiveCard(adaptive) }
                 ForEach(report.reports, id: \.level) { scale in
                     registrationCard(scale)
                 }
                 Text("Scores measure decoded JPEG disagreement, not alignment accuracy or optical resolution. Higher-resolution tests use a fixed sample stride; scores across scales are not directly comparable.").font(.footnote)
             }
         }
+    }
+
+    @ViewBuilder private func adaptiveCard(_ report: LabAdaptiveResult) -> some View {
+        Divider()
+        Text("Adaptive translation experiment · 18.1B").font(.headline)
+        Text(report.reason).font(.footnote)
+        ForEach(report.stages.indices, id: \.self) { i in
+            let stage = report.stages[i]
+            Text(String(format:"%d px cap · center (%d, %d) · radius %d · candidate (%d, %d) · normalized cost %.6f · gap %.6f",
+                        stage.level,stage.centerX,stage.centerY,stage.radius,stage.dx,stage.dy,stage.score,stage.gap)).font(.caption.monospaced())
+            if stage.boundary { Text("Search boundary reached.").font(.caption) }
+        }
+        if let phase = report.phase {
+            Text(String(format:"Exploratory phase correlation (coarse pixels): (%d, %d), peak %.5f, next %.5f",phase.dx,phase.dy,phase.peak,phase.runnerUp)).font(.caption)
+        } else { Text("Phase correlation unavailable.").font(.caption) }
+        Text("Held-out spatial tiles passed: \(report.validationTiles)/4").font(.footnote)
+        if let x = report.shiftX,let y = report.shiftY,let base = report.baseline,let aligned = report.aligned {
+            Text("Candidate translation: (\(x), \(y)) at 256 px cap")
+            Text(String(format:"Held-out raw RMSE %.6f → %.6f",base,aligned))
+            if let a = report.reference,let b = report.moving,let first = LabExperiment.display(a),let second = LabExperiment.display(b) {
+                HStack {
+                    VStack { Text("Reference crop"); Image(uiImage:first).resizable().scaledToFit() }
+                    VStack { Text("Translated crop"); Image(uiImage:second).resizable().scaledToFit() }
+                }.font(.caption).frame(maxHeight:170)
+            }
+            if let f = report.fractional {
+                Text(String(format:"Exploratory fractional candidate (%.1f, %.1f), raw RMSE %.6f",f.dx,f.dy,sqrt(f.mse))).font(.caption)
+            }
+        }
+        Text(String(format:"%d sampled comparisons · %.3f s adaptive compute",report.evaluations,report.elapsed)).font(.caption)
+        Text("Normalized matching, phase correlation and spatial checks are experimental. Spatial tiles are not independent ground truth. Rotation and scale are not estimated. Raw error and normalized costs are different metrics. No optical gain claimed.").font(.footnote)
     }
 
     @ViewBuilder private func registrationCard(_ scale: LabRegistration) -> some View {
