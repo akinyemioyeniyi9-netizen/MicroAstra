@@ -146,6 +146,31 @@ for k_name, s_name, key in [("LAUNCH_TOTAL_MS", "launchTotalMs", "launchTotalMs"
           f"motion {key} = {motion[key]} ms on both platforms")
 check(max(end for end in (s + d for s, d in g.SPLASH.values())) <= 1000, "Android 12 splash animation finishes within 1 s")
 
+# Camera layout (PR 17 audit): while a camera runs, the live preview and the capture control share one screen that
+# does not scroll. Source-level guard; the CI screenshots and device testing confirm the rendered result.
+def between(text, start, end):
+    i = text.find(start)
+    j = text.find(end, i + len(start)) if i >= 0 else -1
+    return text[i:j] if i >= 0 and j > i else ""
+ios_studio = (root / "ios/Sources/InstrumentStudio.swift").read_text()
+cam_ios = between(ios_studio, "if cameraMode {", "} else {")
+check("viewer(" in cam_ios and "captureBar(" in cam_ios and "ScrollView" not in cam_ios and "CaptureLayout.mode(" in ios_studio,
+      "iOS instrument camera layout: preview and capture bar together, no scrolling")
+android_studio = (root / "android/app/src/main/java/com/microastra/foundation/InstrumentStudio.kt").read_text()
+cam_android = between(android_studio, "if (cameraMode) Modifier.padding", "return@Column")
+check("ObservationViewport(" in cam_android and "CaptureBar(" in cam_android and "verticalScroll" not in cam_android.split("else Modifier.verticalScroll")[1]
+      and "CaptureLayout.mode(" in android_studio, "Android instrument camera layout: preview and capture bar together, no scrolling")
+main_kt = (root / "android/app/src/main/java/com/microastra/foundation/MainActivity.kt").read_text()
+check("if(instrument)Modifier else Modifier.verticalScroll" in main_kt, "Android instrument screens are not wrapped in an outer scroll")
+lab = (root / "validation/b17/CameraLab.swift").read_text()
+cam_lab = between(lab, "private func cameraScreen(", "private var showManual")
+check("LivePreview(" in cam_lab and "captureBar(" in cam_lab and "ScrollView" not in cam_lab and "LabShutter(" in between(lab, "private func captureBar(", "private func manualPanel("),
+      "Camera Lab camera layout: live preview and shutter together, no scrolling")
+hooks = between(lab, "private let preview: (layout: Bool, manual: Bool) = {", "}()")
+check("#if targetEnvironment(simulator)" in hooks and "return (false, false)" in hooks, "Camera Lab layout preview hook compiled out of device builds")
+check("#if DEBUG && targetEnvironment(simulator)" in between(ios_studio, "private let layoutPreview", "}()"), "iOS camera layout preview hook is simulator debug only")
+check('BuildConfig.DEBUG&&intent?.getBooleanExtra("microastra.cameraLayoutPreview"' in main_kt, "Android camera layout preview hook is debug only")
+
 if failures:
     sys.exit(f"{len(failures)} design check(s) failed")
 print("Brand tokens, contrast, rasters and vector exports passed; visual device legibility not tested here.")

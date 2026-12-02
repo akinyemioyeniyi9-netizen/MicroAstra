@@ -294,6 +294,56 @@ struct RoundIconButton: View {
     }
 }
 
+// MARK: - Shutter
+
+/// Capture shutter: 72-point ring with a filled centre. Always the same size and place under the live preview.
+struct ShutterButton: View {
+    let accent: Color
+    let enabled: Bool
+    var action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        let colors = BrandColors.resolve(scheme)
+        Button(action: action) {
+            ZStack {
+                Circle().strokeBorder(enabled ? accent : colors.hairline, lineWidth: 4)
+                Circle().fill(enabled ? accent : colors.secondaryText.opacity(0.35)).padding(9)
+            }
+            .frame(width: CaptureLayout.shutter, height: CaptureLayout.shutter)
+            .contentShape(Circle())
+        }
+        .buttonStyle(PressScaleStyle())
+        .disabled(!enabled)
+        .accessibilityLabel("Capture original")
+        .accessibilityHint(enabled ? "Saves a standard photo to Laboratory" : "Available when the camera is ready")
+    }
+}
+
+/// Simulator-only stand-in for the live preview in CI layout screenshots. Plainly labelled; not an image of anything.
+struct CameraLayoutPlaceholder: View {
+    var body: some View {
+        ZStack {
+            Color(brandHex: 0x10131C)
+            Canvas { ctx, size in
+                var grid = Path()
+                for i in 1..<3 {
+                    let x = size.width * Double(i) / 3, y = size.height * Double(i) / 3
+                    grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: size.height))
+                    grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y))
+                }
+                ctx.stroke(grid, with: .color(.white.opacity(0.14)), lineWidth: 1)
+            }
+            VStack(spacing: 6) {
+                Image(systemName: "video.slash").font(.title2)
+                Text("Camera layout preview").font(.subheadline.weight(.semibold))
+                Text("No camera is running").font(.caption)
+            }
+            .foregroundColor(.white.opacity(0.85))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - Observation viewport
 
 /// The observation viewer. It fills most of the instrument screen, carries an instrument reticle,

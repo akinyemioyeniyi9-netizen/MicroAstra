@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
         // Debug-only hook so CI can capture each screen for visual evidence; ignored in release builds.
         val previewRoute=if(BuildConfig.DEBUG) intent?.getStringExtra("microastra.previewRoute") else null
         val previewSkipLaunch=BuildConfig.DEBUG&&intent?.getBooleanExtra("microastra.skipLaunch",false)==true
+        // Debug-only: render the camera layout with a labelled placeholder; never opens a camera.
+        CameraLayoutPreview.enabled=BuildConfig.DEBUG&&intent?.getBooleanExtra("microastra.cameraLayoutPreview",false)==true
         setContent {
             MicroAstraTheme{
                 val reduce=LocalReduceMotion.current
@@ -197,7 +199,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
         }
     }
 }
-/** Compact top bar (back, title, mark or status) over a scrolling body. */
+/** Compact top bar (back, title, mark or status) over a scrolling body; instrument bodies scroll themselves. */
 @Composable private fun ScreenScaffold(title:String,instrument:Boolean,onBack:()->Unit,content:@Composable ColumnScope.()->Unit){
     val colors=LocalBrandColors.current
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
@@ -213,7 +215,8 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
                 } else Canvas(Modifier.width(44.dp).height(28.dp)){drawFocalEye(colors)}
             }
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal=16.dp).padding(bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+        // Instrument screens own their scrolling: they stop scrolling while a camera runs (CaptureLayout).
+        Column(Modifier.fillMaxSize().then(if(instrument)Modifier else Modifier.verticalScroll(rememberScrollState()).padding(bottom=24.dp)).padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
             content()
         }
     }

@@ -88,7 +88,7 @@ fun observationThumbnail(item: Observation, maxPixel: Int): Bitmap? = runCatchin
 
 // MARK: Glyphs (drawn, so no icon dependency)
 
-enum class Glyph { PLUS, MINUS, CAMERA, CHIP, SPARK, TEXT_SIZE, MOTION, REFRESH, RESET, UP, DOWN, LEFT, RIGHT, LOCK, WARNING, CHEVRON_DOWN, ARROW_OUT, GEAR, GRID, BACK }
+enum class Glyph { PLUS, MINUS, CAMERA, CHIP, SPARK, TEXT_SIZE, MOTION, REFRESH, RESET, UP, DOWN, LEFT, RIGHT, LOCK, WARNING, CHEVRON_DOWN, ARROW_OUT, GEAR, GRID, BACK, STOP }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, tint: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
@@ -129,6 +129,7 @@ fun DrawScope.drawGlyph(glyph: Glyph, tint: Color) {
         Glyph.DOWN, Glyph.CHEVRON_DOWN -> chevron(Offset(w * .2f, w * .38f), Offset(w * .5f, w * .68f), Offset(w * .8f, w * .38f))
         Glyph.LEFT, Glyph.BACK -> chevron(Offset(w * .62f, w * .2f), Offset(w * .32f, w * .5f), Offset(w * .62f, w * .8f))
         Glyph.RIGHT -> chevron(Offset(w * .38f, w * .2f), Offset(w * .68f, w * .5f), Offset(w * .38f, w * .8f))
+        Glyph.STOP -> drawRoundRect(tint, Offset(w * .2f, w * .2f), Size(w * .6f, w * .6f), androidx.compose.ui.geometry.CornerRadius(w * .1f))
         Glyph.REFRESH, Glyph.RESET -> {
             val ccw = glyph == Glyph.RESET
             val start = if (ccw) 220f else -40f
@@ -366,6 +367,41 @@ fun RoundIconButton(glyph: Glyph, label: String, enabled: Boolean = true, onClic
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) { GlyphIcon(glyph, colors.text, size = 18.dp) }
+}
+
+// MARK: Shutter
+
+/** Capture shutter: 72 dp ring with a filled centre, always the same size and place under the live preview. */
+@Composable
+fun ShutterButton(accent: Color, enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalBrandColors.current
+    val ring = if (enabled) accent else colors.hairline
+    val core = if (enabled) accent else colors.secondaryText.copy(alpha = .35f)
+    Box(
+        Modifier.size(CaptureLayout.SHUTTER.dp).clip(CircleShape).border(4.dp, ring, CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Save a standard photo to Laboratory", onClick = onClick)
+            .semantics { contentDescription = "Capture original" }
+            .padding(9.dp).clip(CircleShape).background(core),
+    )
+}
+
+/** Debug-only stand-in for the live preview in CI layout screenshots. Plainly labelled; not an image of anything. */
+@Composable
+fun CameraLayoutPlaceholder() {
+    Box(Modifier.fillMaxSize().background(Color(0xFF10131C)), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            for (i in 1..2) {
+                val x = size.width * i / 3f; val y = size.height * i / 3f
+                drawLine(Color.White.copy(alpha = .14f), Offset(x, 0f), Offset(x, size.height), 2f)
+                drawLine(Color.White.copy(alpha = .14f), Offset(0f, y), Offset(size.width, y), 2f)
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.clearAndSetSemantics {}) {
+            GlyphIcon(Glyph.CAMERA, Color.White.copy(alpha = .85f), size = 26.dp)
+            Text("Camera layout preview", color = Color.White.copy(alpha = .85f), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+            Text("No camera is running", color = Color.White.copy(alpha = .85f), style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 // MARK: Observation viewport

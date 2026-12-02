@@ -12,6 +12,26 @@ enum LabPolicy {
     static let maxRecords = 20
 }
 
+// Camera layout contract: while the camera is starting or running, the live preview and the shutter share one
+// screen that never scrolls. Fixed parts (safety line, header, optional manual panel, status, capture bar) are placed
+// first and the preview takes what remains, down to a minimum. Mirrors ios/Sources/CaptureLayout.swift.
+enum LabLayout {
+    static let minimumPreview = 160.0
+    static let shutter = 72.0
+    static let bar = 88.0
+    static let spacing = 10.0
+    static func cameraMode(active: Bool, starting: Bool) -> Bool { active || starting }
+    /// `fixed` is the sum of every non-preview row above the capture bar; `rows` counts those rows for spacing.
+    static func previewHeight(available: Double, fixed: Double, rows: Int) -> Double {
+        guard available.isFinite, fixed.isFinite, available > 0, fixed >= 0, rows >= 0 else { return minimumPreview }
+        return max(minimumPreview, available - fixed - bar - Double(rows + 1) * spacing)
+    }
+    static func fitsWithoutScrolling(available: Double, fixed: Double, rows: Int) -> Bool {
+        guard available.isFinite, fixed.isFinite, available > 0, fixed >= 0, rows >= 0 else { return false }
+        return fixed + previewHeight(available: available, fixed: fixed, rows: rows) + bar + Double(rows + 1) * spacing <= available + 0.5
+    }
+}
+
 // Shared cancellation token: invalidate queued work as soon as main revokes consent.
 final class LabRunGate {
     private let lock = NSLock()
@@ -389,64 +409,281 @@ private struct LivePreview: UIViewRepresentable {
     }
 }
 
+// MARK: - Presentation (Focal Eye palette; mirrors ios/Sources/BrandTokens.swift values, follows system appearance)
+
+private struct LabColors {
+    let background, surface, text, secondary, accent, hairline, caution, cautionText: Color
+    static func resolve(_ scheme: ColorScheme) -> LabColors {
+        scheme == .dark
+            ? LabColors(background: hex(0x07090F), surface: hex(0x181C29), text: hex(0xEEF1F7), secondary: hex(0xA9B1C3),
+                        accent: hex(0x45E0C8), hairline: hex(0x2A3042), caution: hex(0xFCD34D), cautionText: hex(0xFDF3C7))
+            : LabColors(background: hex(0xF6F7FB), surface: hex(0xFFFFFF), text: hex(0x0B0E16), secondary: hex(0x525A6B),
+                        accent: hex(0x00786B), hairline: hex(0xDDE1EA), caution: hex(0x8A4C00), cautionText: hex(0x3D2200))
+    }
+    private static func hex(_ v: UInt32) -> Color {
+        Color(.sRGB, red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255, opacity: 1)
+    }
+}
+
+private struct LabCard<Content: View>: View {
+    let c: LabColors
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(c.surface))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(c.hairline, lineWidth: 1))
+    }
+}
+
+private struct LabSafety: View {
+    let c: LabColors
+    var compact = false
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(c.caution).font(.subheadline.weight(.bold))
+            Text(compact ? "Indoor targets only. Never aim at the Sun, lasers or intense lights."
+                         : "Indoor stationary targets only: printed text, plain fabric or a matte object under diffuse room light. Never aim at the Sun, lasers or intense lights. No astronomy, medical use, scientific processing, export or upload.")
+                .font(.footnote.weight(.medium)).foregroundColor(c.cautionText).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(compact ? 10 : 12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.caution.opacity(0.13)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(c.caution.opacity(0.45), lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct LabShutter: View {
+    let c: LabColors
+    let enabled: Bool
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                Circle().strokeBorder(enabled ? c.accent : c.hairline, lineWidth: 4)
+                Circle().fill(enabled ? c.accent : c.secondary.opacity(0.35)).padding(9)
+            }
+            .frame(width: LabLayout.shutter, height: LabLayout.shutter).contentShape(Circle())
+        }
+        .buttonStyle(.plain).disabled(!enabled)
+        .accessibilityLabel("Capture standard JPEG")
+        .accessibilityHint(enabled ? "Saves an unmodified original and its metadata on this iPhone" : "Available while the camera is running")
+    }
+}
+
+private struct LabPlaceholder: View {
+    var body: some View {
+        ZStack {
+            Color(.sRGB, red: 16 / 255, green: 19 / 255, blue: 28 / 255, opacity: 1)
+            VStack(spacing: 6) {
+                Image(systemName: "video.slash").font(.title2)
+                Text("Camera layout preview").font(.subheadline.weight(.semibold))
+                Text("No camera is running").font(.caption)
+            }.foregroundColor(.white.opacity(0.85))
+        }.accessibilityHidden(true)
+    }
+}
+
 private struct CameraLabView: View {
     @StateObject private var lab = CameraLab()
     @Environment(\.scenePhase) private var scene
+    @Environment(\.colorScheme) private var scheme
     @State private var agreed = false
     @State private var lens = ""
     @State private var focus = ""
     @State private var iso = ""
     @State private var exposure = ""
+    @State private var manual = false
     @State private var deleting = false
+    @FocusState private var editing: Bool
+
+    /// Simulator-only CI hook for layout screenshots; compiled out of device builds and never starts a session.
+    private let preview: (layout: Bool, manual: Bool) = {
+        #if targetEnvironment(simulator)
+        let a = ProcessInfo.processInfo.arguments
+        return (a.contains("-cameralab.layoutPreview"), a.contains("-cameralab.manualPreview"))
+        #else
+        return (false, false)
+        #endif
+    }()
+    private var cameraMode: Bool { preview.layout || LabLayout.cameraMode(active: lab.active, starting: lab.starting) }
+
     var body: some View {
+        let c = LabColors.resolve(scheme)
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("CONTROLLED PERSONAL VALIDATION").font(.headline)
-                    Text("Indoor stationary targets only: printed text, plain fabric or a matte object under diffuse room light. Never aim at the Sun, lasers or intense lights. No astronomy, medical use, scientific processing, export or upload.")
-                    Toggle("I understand and agree to the indoor test limits", isOn: $agreed).onChange(of: agreed) { if !$0 { lab.stop() } }
-                    Picker("Physical rear lens", selection: $lens) {
-                        Text("Select lens").tag("")
-                        ForEach(lab.lenses, id: \.uniqueID) { d in Text(CameraLab.label(d)).tag(d.uniqueID) }
-                    }.disabled(lab.active || lab.starting)
-                    Button("Refresh rear lenses") { lab.refresh(); lens = "" }.disabled(lab.active || lab.starting).frame(minHeight: 44)
-                    Button("Start selected camera") { lab.start(id: lens, acknowledged: agreed) }.disabled(!agreed || lens.isEmpty || lab.active || lab.starting || scene != .active).frame(minHeight: 44)
-                    Button("Stop camera") { lab.stop(); agreed = false }.disabled(!lab.active && !lab.starting).frame(minHeight: 44)
-                    if lab.active {
-                        LivePreview(session: lab.session).frame(height: 280).accessibilityLabel("Live standard camera feed")
-                        Text("To switch actual lenses: stop, select another lens, confirm limits, restart.")
-                        Text(lab.range).font(.caption)
-                        if lab.focusSupported {
-                            TextField("Focus position 0–1 (not distance)", text: $focus).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-                            Button("Apply focus") { if let n = Double(focus) { lab.focus(n) } }.disabled(lab.busy || Double(focus) == nil).frame(minHeight: 44)
-                        }
-                        if lab.exposureSupported {
-                            TextField("ISO", text: $iso).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-                            TextField("Exposure in seconds", text: $exposure).keyboardType(.decimalPad).textFieldStyle(.roundedBorder)
-                            Button("Apply exposure and ISO") { if let i = Double(iso), let s = Double(exposure) { lab.exposure(iso: i, seconds: s) } }.disabled(lab.busy || Double(iso) == nil || Double(exposure) == nil).frame(minHeight: 44)
-                        }
-                        Button("Capture standard JPEG") { lab.capture() }.buttonStyle(.borderedProminent).disabled(lab.busy || lab.count >= LabPolicy.maxRecords).frame(minHeight: 44)
-                    }
-                    Text(lab.status).accessibilityLabel("Camera status: " + lab.status)
-                    Text("Local test records: \(lab.count)/\(LabPolicy.maxRecords)")
-                    if let image = lab.thumbnail { Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 220).accessibilityLabel("Latest standard JPEG preview") }
-                    if let e = lab.evidence {
-                        Text("Latest capture: \(e.pixelWidth) × \(e.pixelHeight), \(e.lensType)")
-                        Text(String(format: "Reported ISO %.0f, exposure %.6f s, focus %.3f", e.reportedISO, e.reportedExposureSeconds, e.reportedLensPosition))
-                        Text("EXIF ISO: " + (e.exifISO.map { String(format: "%.0f", $0) } ?? "unavailable"))
-                        Text("EXIF exposure: " + (e.exifExposureSeconds.map { String(format: "%.6f s", $0) } ?? "unavailable"))
-                        Text("SHA-256: " + e.sha256).font(.caption).textSelection(.enabled)
-                    }
-                    Button("Delete all local test records", role: .destructive) { deleting = true }.disabled(lab.active || lab.starting || lab.busy).frame(minHeight: 44)
-                }.padding()
-            }.navigationTitle("MA Camera Lab")
-        }.onChange(of: scene) { phase in
+            ZStack {
+                c.background.ignoresSafeArea()
+                if cameraMode { cameraScreen(c) } else { setupScreen(c) }
+            }
+            .navigationTitle("MA Camera Lab")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { editing = false } }
+            }
+        }
+        .tint(c.accent)
+        .onChange(of: scene) { phase in
             if phase == .background || (phase == .inactive && (lab.active || lab.starting)) { agreed = false; lab.stop("App left foreground. Restart explicitly.") }
-        }.onDisappear { agreed = false; lab.stop() }
+        }
+        .onDisappear { agreed = false; lab.stop() }
         .confirmationDialog("Delete all local test records?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete originals and metadata", role: .destructive) { lab.clearRecords() }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    // MARK: Setup (camera stopped): consent, lens, start, records
+
+    @ViewBuilder private func setupScreen(_ c: LabColors) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("CONTROLLED PERSONAL VALIDATION").font(.caption.weight(.semibold)).tracking(1.2).foregroundColor(c.accent)
+                    Text("Standard camera test harness. Separate from MicroAstra; no scientific claims.").font(.footnote).foregroundColor(c.secondary)
+                }
+                LabSafety(c: c)
+                LabCard(c: c) {
+                    Toggle(isOn: $agreed) {
+                        Text("I understand and agree to the indoor test limits").font(.subheadline).foregroundColor(c.text)
+                    }
+                    .onChange(of: agreed) { if !$0 { lab.stop() } }
+                    .frame(minHeight: 44)
+                    Divider().overlay(c.hairline)
+                    HStack {
+                        Text("Physical rear lens").font(.subheadline.weight(.semibold)).foregroundColor(c.text)
+                        Spacer()
+                        Button { lab.refresh(); lens = "" } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44) }
+                            .accessibilityLabel("Refresh rear lenses").disabled(lab.active || lab.starting)
+                    }
+                    if lab.lenses.isEmpty {
+                        Text("No physical rear lens reported on this device.").font(.footnote).foregroundColor(c.secondary)
+                    } else {
+                        Picker("Physical rear lens", selection: $lens) {
+                            if lens.isEmpty { Text("Select").tag("") }
+                            ForEach(lab.lenses, id: \.uniqueID) { d in Text(CameraLab.label(d)).tag(d.uniqueID) }
+                        }
+                        .pickerStyle(.segmented).disabled(lab.active || lab.starting)
+                    }
+                    Button { lab.start(id: lens, acknowledged: agreed) } label: {
+                        Label("Start selected camera", systemImage: "video.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!agreed || lens.isEmpty || lab.active || lab.starting || scene != .active)
+                }
+                Text(lab.status).font(.footnote).foregroundColor(c.text).accessibilityLabel("Camera status: " + lab.status)
+                records(c)
+            }
+            .padding(16)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    @ViewBuilder private func records(_ c: LabColors) -> some View {
+        LabCard(c: c) {
+            HStack {
+                Text("Local test records").font(.subheadline.weight(.semibold)).foregroundColor(c.text)
+                Spacer()
+                Text("\(lab.count)/\(LabPolicy.maxRecords)").font(.subheadline.monospacedDigit()).foregroundColor(c.secondary)
+            }
+            if let image = lab.thumbnail {
+                Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .accessibilityLabel("Latest standard JPEG preview")
+            }
+            if let e = lab.evidence {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(e.pixelWidth) × \(e.pixelHeight) · \(e.lensType)")
+                    Text(String(format: "Reported ISO %.0f · %.6f s · focus %.3f", e.reportedISO, e.reportedExposureSeconds, e.reportedLensPosition))
+                    Text("EXIF ISO " + (e.exifISO.map { String(format: "%.0f", $0) } ?? "unavailable") + " · EXIF exposure " + (e.exifExposureSeconds.map { String(format: "%.6f s", $0) } ?? "unavailable"))
+                    Text("SHA-256 " + e.sha256).font(.caption.monospaced()).textSelection(.enabled)
+                }
+                .font(.footnote).foregroundColor(c.secondary)
+            } else {
+                Text("No records yet. Captures stay on this iPhone; nothing is exported.").font(.footnote).foregroundColor(c.secondary)
+            }
+            Button(role: .destructive) { deleting = true } label: {
+                Label("Delete all local test records", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered).disabled(lab.active || lab.starting || lab.busy || lab.count == 0)
+        }
+    }
+
+    // MARK: Camera (starting or running): one non-scrolling screen, preview and shutter always visible together
+
+    @ViewBuilder private func cameraScreen(_ c: LabColors) -> some View {
+        VStack(spacing: LabLayout.spacing) {
+            LabSafety(c: c, compact: true).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            if showManual { manualPanel(c).dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+            ZStack(alignment: .topLeading) {
+                if preview.layout { LabPlaceholder() } else { LivePreview(session: lab.session).accessibilityLabel("Live standard camera feed") }
+                Text(preview.layout ? "Layout preview · no camera" : (lab.range.isEmpty ? "Starting" : lab.range))
+                    .font(.caption2.monospacedDigit()).foregroundColor(.white).lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(Capsule().fill(Color.black.opacity(0.85))).padding(10)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            }
+            .frame(maxWidth: .infinity, minHeight: LabLayout.minimumPreview, maxHeight: .infinity)
+            .background(Color.black)
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .layoutPriority(-1)
+            Text(preview.layout ? "Simulator layout check. Capture is disabled because no camera is running." : lab.status)
+                .font(.footnote).foregroundColor(c.text).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                .accessibilityLabel("Camera status: " + lab.status)
+            captureBar(c)
+        }
+        .padding(.horizontal, 16).padding(.bottom, 8)
+        .ignoresSafeArea(.keyboard)
+    }
+
+    private var showManual: Bool { (manual && (lab.focusSupported || lab.exposureSupported)) || preview.manual }
+
+    @ViewBuilder private func captureBar(_ c: LabColors) -> some View {
+        HStack(spacing: 12) {
+            Button { lab.stop(); agreed = false; manual = false } label: {
+                Label("Stop", systemImage: "stop.fill").font(.subheadline.weight(.semibold)).frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered).disabled(!lab.active && !lab.starting)
+            LabShutter(c: c, enabled: lab.active && !lab.busy && lab.count < LabPolicy.maxRecords) { editing = false; lab.capture() }
+            Button { manual.toggle() } label: {
+                VStack(spacing: 2) {
+                    Image(systemName: "slider.horizontal.3")
+                    Text("\(lab.count)/\(LabPolicy.maxRecords)").font(.caption2.monospacedDigit())
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered).disabled(!(lab.focusSupported || lab.exposureSupported) || lab.busy)
+            .accessibilityLabel(manual ? "Hide manual focus and exposure" : "Show manual focus and exposure")
+            .accessibilityValue("\(lab.count) of \(LabPolicy.maxRecords) local records")
+        }
+        .frame(height: LabLayout.bar)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    /// Manual values sit above the preview so the keyboard (which overlays the bottom) never hides the field being typed.
+    @ViewBuilder private func manualPanel(_ c: LabColors) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if lab.focusSupported || preview.manual {
+                HStack(spacing: 8) {
+                    TextField("Focus 0–1 (not distance)", text: $focus).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                    Button("Apply") { editing = false; if let n = Double(focus) { lab.focus(n) } }
+                        .buttonStyle(.bordered).frame(minHeight: 44).disabled(lab.busy || Double(focus) == nil)
+                        .accessibilityLabel("Apply focus")
+                }
+            }
+            if lab.exposureSupported || preview.manual {
+                HStack(spacing: 8) {
+                    TextField("ISO", text: $iso).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                    TextField("Seconds", text: $exposure).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                    Button("Apply") { editing = false; if let i = Double(iso), let s = Double(exposure) { lab.exposure(iso: i, seconds: s) } }
+                        .buttonStyle(.bordered).frame(minHeight: 44).disabled(lab.busy || Double(iso) == nil || Double(exposure) == nil)
+                        .accessibilityLabel("Apply exposure and ISO")
+                }
+            }
+            Text("Switch lens: stop, select another lens, restart.").font(.caption).foregroundColor(c.secondary)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.surface))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(c.hairline, lineWidth: 1))
     }
 }
 

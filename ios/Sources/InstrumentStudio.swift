@@ -33,6 +33,17 @@ struct InstrumentStudio: View {
 
     enum Control: Hashable { case zoom, contrast, pan }
 
+    /// Simulator-only debug hook for CI screenshots of the camera layout. It never starts a capture session: the
+    /// viewer shows a labelled placeholder and the shutter stays disabled because no camera is ready.
+    private let layoutPreview: Bool = {
+        #if DEBUG && targetEnvironment(simulator)
+        return ProcessInfo.processInfo.arguments.contains("-microastra.cameraLayoutPreview")
+        #else
+        return false
+        #endif
+    }()
+    private var cameraMode: Bool { layoutPreview || CaptureLayout.mode(active: camera.active, starting: camera.starting) == .camera }
+
     private var micro: Bool { instrument == .microscope }
 
     private func resetDisplay() { microDisplay = .initial; teleDisplay = .initial }
@@ -71,20 +82,35 @@ struct InstrumentStudio: View {
         let colors = BrandColors.resolve(scheme)
         let accent = micro ? colors.micro : colors.cosmic
         GeometryReader { screen in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    // Solar safety stays above the fold, before anything can be used.
-                    SafetyBanner()
+            if cameraMode {
+                // Camera layout: no scrolling. Banner, live preview (all remaining height) and the capture bar are
+                // on screen together for as long as the camera is starting or running (CaptureLayout contract).
+                VStack(spacing: CaptureLayout.spacing) {
+                    SafetyBanner().dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     viewer(accent: accent)
-                        .frame(height: max(280, min(screen.size.height * 0.48, screen.size.width * 1.2)))
-                    sourceStrip(colors: colors, accent: accent)
-                    controlDeck(colors: colors, accent: accent)
-                    liveCamera(colors: colors, accent: accent)
-                    details(colors: colors)
+                        .frame(minHeight: CaptureLayout.minimumPreview, maxHeight: .infinity)
+                        .layoutPriority(-1)
+                    captureBar(colors: colors, accent: accent)
                 }
                 .padding(.horizontal, 16)
-                .padding(.bottom, 24)
-                .scaleShiftEntrance()
+                .padding(.bottom, 8)
+                .frame(width: screen.size.width, height: screen.size.height, alignment: .top)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        // Solar safety stays above the fold, before anything can be used.
+                        SafetyBanner()
+                        viewer(accent: accent)
+                            .frame(height: max(280, min(screen.size.height * 0.48, screen.size.width * 1.2)))
+                        sourceStrip(colors: colors, accent: accent)
+                        controlDeck(colors: colors, accent: accent)
+                        liveCamera(colors: colors, accent: accent)
+                        details(colors: colors)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
+                    .scaleShiftEntrance()
+                }
             }
         }
         .brandScreenBackground()
@@ -104,14 +130,16 @@ struct InstrumentStudio: View {
     // MARK: Viewer
 
     @ViewBuilder private func viewer(accent: Color) -> some View {
-        let live = camera.active
-        let badge = live ? "Live camera" : (selected == nil ? "Synthetic practice target" : "Local original · display only")
-        let a11y = live ? "Live standard camera preview" :
+        let live = camera.active || layoutPreview
+        let badge = layoutPreview ? "Layout preview · no camera" : live ? "Live camera" : (selected == nil ? "Synthetic practice target" : "Local original · display only")
+        let a11y = layoutPreview ? "Camera layout preview. No camera is running." : live ? "Live standard camera preview" :
             (selected == nil ? (micro ? "Synthetic resolution practice target, not a microscopic specimen" : "Synthetic star-pattern practice target, not a real distant observation")
                              : (micro ? "Local microscope original, display preview" : "Saved telescope original preview"))
         ObservationViewport(instrument: instrument, sourceBadge: badge, synthetic: selected == nil, live: live,
                             zoom: zoomBinding, pan: panBinding, allowPan: !micro, accessibilityText: a11y) {
-            if live {
+            if layoutPreview {
+                CameraLayoutPlaceholder()
+            } else if live {
                 CameraPreview(session: camera.session)
             } else if selected == nil {
                 if micro { MicroscopePracticeTarget(contrast: contrast) } else { TelescopePracticeTarget() }
@@ -262,12 +290,7 @@ struct InstrumentStudio: View {
                         .buttonStyle(.bordered)
                         .disabled(!captureValidationEnabled || !acknowledged || scene != .active || camera.starting)
                     }
-                    Button {
-                        camera.capture { data in
-                            do { _ = try store.save(instrument: instrument, bytes: data); message = "Original saved to Laboratory."; refresh() }
-                            catch { message = "Storage failed; original was not saved." }
-                        }
-                    } label: { Label("Capture original", systemImage: "circle.inset.filled").frame(maxWidth: .infinity, minHeight: 44) }
+                    Button { captureOriginal() } label: { Label("Capture original", systemImage: "circle.inset.filled").frame(maxWidth: .infinity, minHeight: 44) }
                     .buttonStyle(.borderedProminent)
                     .disabled(!camera.ready || !acknowledged)
                 }
@@ -278,6 +301,35 @@ struct InstrumentStudio: View {
             }
             .padding(14)
         }
+    }
+
+    // MARK: Capture bar (camera layout)
+
+    private func captureOriginal() {
+        camera.capture { data in
+            do { _ = try store.save(instrument: instrument, bytes: data); message = "Original saved to Laboratory."; refresh() }
+            catch { message = "Storage failed; original was not saved." }
+        }
+    }
+
+    /// Stop, shutter and latest result in one fixed bar under the live preview. Capped at the largest standard text
+    /// size so the bar keeps its height and never pushes the shutter off screen.
+    @ViewBuilder private func captureBar(colors: BrandColors, accent: Color) -> some View {
+        HStack(spacing: 12) {
+            Button { camera.stop(); message = "" } label: {
+                Label("Stop", systemImage: "stop.fill").font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered).tint(accent)
+            .disabled(!camera.active && !camera.starting)
+            ShutterButton(accent: accent, enabled: camera.ready && acknowledged, action: captureOriginal)
+            Text(layoutPreview ? "Layout preview" : (message.isEmpty ? (camera.ready ? "Ready" : camera.status) : message))
+                .font(.caption).foregroundColor(colors.secondaryText).lineLimit(2).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Camera status: " + (message.isEmpty ? camera.status : message))
+        }
+        .frame(height: CaptureLayout.bar)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
     // MARK: Details (progressive disclosure)

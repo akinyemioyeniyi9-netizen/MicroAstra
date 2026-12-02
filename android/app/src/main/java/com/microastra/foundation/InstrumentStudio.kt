@@ -15,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -41,6 +42,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import java.util.Locale
 
 private enum class StudioControl { ZOOM, CONTRAST, PAN }
+
+/** Debug-only CI hook (set from MainActivity when BuildConfig.DEBUG): shows the camera layout with a placeholder. */
+internal object CameraLayoutPreview { @Volatile var enabled = false }
 
 /**
  * Observation-first workspace for the Microscope and Telescope. The viewer dominates; display controls sit directly
@@ -93,7 +97,12 @@ fun InstrumentStudio(instrument: Instrument, store: ObservationStore, foreground
     }
     DisposableEffect(camera) { onDispose { camera.close() } }
     LaunchedEffect(foreground) { if (!foreground) { camera.close(); ready = false; opened = false; acknowledged = false } }
-    val live = CaptureGate.canOpen(BuildConfig.CAPTURE_VALIDATION_ENABLED, acknowledged, permission, foreground) && opened
+    val cameraLive = CaptureGate.canOpen(BuildConfig.CAPTURE_VALIDATION_ENABLED, acknowledged, permission, foreground) && opened
+    val layoutPreview = CameraLayoutPreview.enabled
+    val live = cameraLive || layoutPreview
+    // Camera layout (no scrolling, preview and shutter together) whenever a camera is running.
+    val cameraMode = layoutPreview || CaptureLayout.mode(active = cameraLive, starting = false) == CaptureLayout.Mode.CAMERA
+    fun stopCamera() { camera.close(); opened = false; ready = false }
 
     val zoom = if (micro) microDisplay.zoom else teleDisplay.zoom
     val viewerHeight = run {
@@ -101,12 +110,15 @@ fun InstrumentStudio(instrument: Instrument, store: ObservationStore, foreground
         maxOf(280f, minOf(cfg.screenHeightDp * .48f, cfg.screenWidthDp * 1.2f)).dp
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(
+        Modifier.fillMaxSize().then(if (cameraMode) Modifier.padding(bottom = 8.dp) else Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)),
+        verticalArrangement = Arrangement.spacedBy(if (cameraMode) CaptureLayout.SPACING.dp else 14.dp),
+    ) {
         // Solar safety stays above the fold, before anything can be used.
-        SafetyBanner()
+        if (cameraMode) CappedText { SafetyBanner() } else SafetyBanner()
         // Viewer
-        val badge = if (live) "Live camera" else if (selected == null) "Synthetic practice target" else "Local original · display only"
-        val description = if (live) "Live standard camera preview" else if (selected == null) {
+        val badge = if (layoutPreview) "Layout preview · no camera" else if (live) "Live camera" else if (selected == null) "Synthetic practice target" else "Local original · display only"
+        val description = if (layoutPreview) "Camera layout preview. No camera is running." else if (live) "Live standard camera preview" else if (selected == null) {
             if (micro) "Synthetic resolution practice target, not a microscopic specimen" else "Synthetic star-pattern practice target, not a real distant observation"
         } else if (micro) "Local microscope original, display preview" else "Saved telescope original preview"
         ObservationViewport(
@@ -117,9 +129,11 @@ fun InstrumentStudio(instrument: Instrument, store: ObservationStore, foreground
                 if (micro) microDisplay = microDisplay.zoomBy(z - microDisplay.zoom)
                 else { val zoomed = teleDisplay.zoomBy(z - teleDisplay.zoom); teleDisplay = zoomed.pan(x - zoomed.x, y - zoomed.y) }
             },
-            modifier = Modifier.height(viewerHeight),
+            modifier = if (cameraMode) Modifier.weight(1f).heightIn(min = CaptureLayout.MINIMUM_PREVIEW.dp) else Modifier.height(viewerHeight),
         ) {
-            if (live) {
+            if (layoutPreview) {
+                CameraLayoutPlaceholder()
+            } else if (live) {
                 AndroidView(factory = { ctx ->
                     TextureView(ctx).apply {
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
@@ -140,6 +154,20 @@ fun InstrumentStudio(instrument: Instrument, store: ObservationStore, foreground
             } else {
                 Text("Original cannot be displayed.", color = androidx.compose.ui.graphics.Color.White.copy(alpha = .8f), style = MaterialTheme.typography.bodySmall)
             }
+        }
+
+        if (cameraMode) {
+            CappedText {
+                CaptureBar(
+                    accent = accent,
+                    canStop = cameraLive,
+                    canCapture = ready && opened && foreground && acknowledged && permission && BuildConfig.CAPTURE_VALIDATION_ENABLED,
+                    status = if (layoutPreview) "Layout preview" else result.ifEmpty { if (ready) "Ready" else status },
+                    onStop = { stopCamera(); result = "" },
+                    onCapture = { camera.capture() },
+                )
+            }
+            return@Column
         }
 
         // Source strip
@@ -207,7 +235,7 @@ fun InstrumentStudio(instrument: Instrument, store: ObservationStore, foreground
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (live) {
-                        OutlinedButton(onClick = { camera.close(); opened = false; ready = false }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Stop") }
+                        OutlinedButton(onClick = { stopCamera() }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Stop") }
                     } else {
                         OutlinedButton(
                             enabled = BuildConfig.CAPTURE_VALIDATION_ENABLED && acknowledged && foreground && !opened,
@@ -308,5 +336,27 @@ private fun PanPad(display: TelescopeDisplay, enabled: Boolean, onChange: (Teles
             Text(if (display.zoom > 1f) "Drag the viewer or use the pad." else "Zoom in to pan the display.", style = MaterialTheme.typography.bodyMedium, color = colors.text)
             Text(String.format(Locale.ROOT, "Offset %+.2f, %+.2f", -display.x + 0f, display.y + 0f), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = colors.secondaryText)
         }
+    }
+}
+
+/** Caps text growth at 1.5x so the camera layout keeps its shape at the largest font sizes. */
+@Composable
+private fun CappedText(content: @Composable () -> Unit) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, minOf(d.fontScale, 1.5f)), content = content)
+}
+
+/** Stop, shutter and latest result in one fixed bar under the live preview. Mirrors iOS captureBar. */
+@Composable
+private fun CaptureBar(accent: androidx.compose.ui.graphics.Color, canStop: Boolean, canCapture: Boolean, status: String, onStop: () -> Unit, onCapture: () -> Unit) {
+    val colors = LocalBrandColors.current
+    Row(Modifier.fillMaxWidth().height(CaptureLayout.BAR.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedButton(onClick = onStop, enabled = canStop, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+            GlyphIcon(Glyph.STOP, if (canStop) accent else colors.secondaryText, size = 14.dp)
+            Spacer(Modifier.width(6.dp))
+            Text("Stop", color = if (canStop) colors.text else colors.secondaryText)
+        }
+        ShutterButton(accent, canCapture, onCapture)
+        Text(status, style = MaterialTheme.typography.bodySmall, color = colors.secondaryText, maxLines = 2, modifier = Modifier.weight(1f).semantics { contentDescription = "Camera status: $status" })
     }
 }
