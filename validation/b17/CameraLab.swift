@@ -174,6 +174,7 @@ private struct LabStore {
     }
     private func candidates() throws -> [(CaptureEvidence, URL)] {
         let dirs = try records()
+        guard dirs.count <= LabPolicy.maxRecords else { throw LabError.capacity }
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         let candidates = try dirs.map { dir -> (CaptureEvidence, URL) in
             let metadata = dir.appendingPathComponent("evidence.json")
@@ -253,7 +254,7 @@ private struct LabStore {
                 p.reportedISO > 0 && e.reportedISO > 0 && abs(p.reportedISO-e.reportedISO) <= max(1,e.reportedISO*0.02) &&
                 p.reportedExposureSeconds > 0 && e.reportedExposureSeconds > 0 &&
                 abs(p.reportedExposureSeconds-e.reportedExposureSeconds) <= max(0.000001,e.reportedExposureSeconds*0.02) &&
-                e.capturedAt.timeIntervalSince(p.capturedAt) <= 120
+                e.capturedAt.timeIntervalSince(p.capturedAt) > 0 && e.capturedAt.timeIntervalSince(p.capturedAt) <= 120
             if p.sha256 != e.sha256 && sameSettings {
                 let previous = try gray(p, pd)
                 otherHash = p.sha256
@@ -316,11 +317,13 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
     @Published private(set) var experimentStatus = ""
     private var experimentToken: UUID?
     func invalidateExperiment() {
-        experimentToken = nil; experiment = nil; experimentStatus = ""; experimentBusy = false
+        // Discard publication immediately; keep the worker busy until it actually returns.
+        experimentToken = nil; experiment = nil; experimentStatus = ""
     }
     func runExperiment() {
         guard !active, !starting, !busy, !experimentBusy, count > 0,
-              UIApplication.shared.applicationState == .active else { return }
+              UIApplication.shared.applicationState == .active,
+              ProcessInfo.processInfo.thermalState != .serious, ProcessInfo.processInfo.thermalState != .critical else { return }
         invalidateExperiment()
         let token = UUID()
         experimentToken = token; experimentBusy = true
@@ -328,9 +331,12 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
         queue.async { [weak self] in
             let result = Result { try localStore.experiment() }
             DispatchQueue.main.async {
-                guard let self = self, self.experimentToken == token else { return }
-                self.experimentBusy = false; self.experimentToken = nil
-                guard !self.active, !self.starting, UIApplication.shared.applicationState == .active else { return }
+                guard let self = self else { return }
+                self.experimentBusy = false
+                guard self.experimentToken == token else { return }
+                self.experimentToken = nil
+                guard !self.active, !self.starting, UIApplication.shared.applicationState == .active,
+                      ProcessInfo.processInfo.thermalState != .serious, ProcessInfo.processInfo.thermalState != .critical else { return }
                 switch result {
                 case .success(let report): self.experiment = report; self.experimentStatus = "Local diagnostic completed."
                 case .failure: self.experimentStatus = "Diagnostic rejected: local integrity, metadata or decode check failed."
@@ -346,7 +352,7 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
             })
         }
         observers.append(NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical { self?.stop("Stopped due to device temperature.") }
+            if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical { self?.invalidateExperiment(); self?.stop("Stopped due to device temperature.") }
         })
         refresh()
     }
@@ -360,7 +366,8 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
         }
     }
     func refresh() {
-        guard !active && !starting else { return }
+        guard !active && !starting && !experimentBusy else { return }
+        invalidateExperiment()
         lenses = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera], mediaType: .video, position: .back).devices.filter { !$0.isVirtualDevice && $0.position == .back }
         do {
             count = try store.records().count
@@ -653,6 +660,7 @@ private struct CameraLabView: View {
     @State private var manual = false
     @State private var deleting = false
     @State private var sameScene = false
+    @State private var showEditor = false
     @FocusState private var editing: Bool
 
     /// Simulator-only CI hook for layout screenshots; compiled out of device builds and never starts a session.
@@ -675,16 +683,16 @@ private struct CameraLabView: View {
             }
             .navigationTitle("MA Camera Lab")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { editing = false } }
-            }
+
         }
         .tint(c.accent)
+        .sheet(isPresented: $showEditor) { manualEditor(c) }
+        .onChange(of: cameraMode) { running in if !running { showEditor = false; editing = false } }
         .onChange(of: scene) { phase in
-            if phase != .active { sameScene = false; lab.invalidateExperiment() }
+            if phase != .active { sameScene = false; showEditor = false; editing = false; lab.invalidateExperiment() }
             if phase == .background || (phase == .inactive && (lab.active || lab.starting)) { agreed = false; lab.stop("App left foreground. Restart explicitly.") }
         }
-        .onDisappear { agreed = false; sameScene = false; lab.invalidateExperiment(); lab.stop() }
+        .onDisappear { agreed = false; sameScene = false; showEditor = false; lab.invalidateExperiment(); lab.stop() }
         .confirmationDialog("Delete all local test records?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete originals and metadata", role: .destructive) { lab.clearRecords() }
             Button("Cancel", role: .cancel) {}
@@ -830,7 +838,6 @@ private struct CameraLabView: View {
             captureBar(c)
         }
         .padding(.horizontal, 16).padding(.bottom, 8)
-        .ignoresSafeArea(.keyboard)
     }
 
     private var showManual: Bool { (manual && (lab.focusSupported || lab.exposureSupported)) || preview.manual }
@@ -857,31 +864,63 @@ private struct CameraLabView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    /// Manual values sit above the preview so the keyboard (which overlays the bottom) never hides the field being typed.
+    /// The camera workspace has no keyboard. Precise input uses a separate safe-area-aware sheet.
     @ViewBuilder private func manualPanel(_ c: LabColors) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if lab.focusSupported || preview.manual {
-                HStack(spacing: 8) {
-                    TextField("Focus 0–1 (not distance)", text: $focus).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
-                    Button("Apply") { editing = false; if let n = Double(focus) { lab.focus(n) } }
-                        .buttonStyle(.bordered).frame(minHeight: 44).disabled(lab.busy || Double(focus) == nil)
-                        .accessibilityLabel("Apply focus")
-                }
+                Text("Focus position (0–1): " + (focus.isEmpty ? "Not set" : focus))
+                    .font(.footnote).foregroundColor(c.text)
             }
             if lab.exposureSupported || preview.manual {
-                HStack(spacing: 8) {
-                    TextField("ISO", text: $iso).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
-                    TextField("Seconds", text: $exposure).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
-                    Button("Apply") { editing = false; if let i = Double(iso), let s = Double(exposure) { lab.exposure(iso: i, seconds: s) } }
-                        .buttonStyle(.bordered).frame(minHeight: 44).disabled(lab.busy || Double(iso) == nil || Double(exposure) == nil)
-                        .accessibilityLabel("Apply exposure and ISO")
-                }
+                Text("ISO: " + (iso.isEmpty ? "Not set" : iso) + " · Exposure (s): " + (exposure.isEmpty ? "Not set" : exposure))
+                    .font(.footnote).foregroundColor(c.text)
             }
+            Button("Edit manual values") { showEditor = true }
+                .buttonStyle(.bordered).frame(minHeight: 44).disabled(lab.busy)
             Text("Switch lens: stop, select another lens, restart.").font(.caption).foregroundColor(c.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.surface))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(c.hairline, lineWidth: 1))
+    }
+
+    @ViewBuilder private func manualEditor(_ c: LabColors) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    LabSafety(c: c, compact: true)
+                    Text("Capture is unavailable in this editor. Return to the live preview to capture.").font(.footnote)
+                    if lab.focusSupported || preview.manual {
+                        Text("Focus position (0–1, not distance)").font(.subheadline)
+                        TextField("Focus", text: $focus).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                            .accessibilityLabel("Focus position zero to one")
+                        Button("Apply focus") { editing = false; if let n = Double(focus) { lab.focus(n) } }
+                            .buttonStyle(.bordered).frame(minHeight: 44).disabled(!lab.active || lab.busy || Double(focus) == nil)
+                    }
+                    if lab.exposureSupported || preview.manual {
+                        Text("ISO").font(.subheadline)
+                        TextField("ISO", text: $iso).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                        Text("Exposure (seconds)").font(.subheadline)
+                        TextField("Seconds", text: $exposure).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                            .accessibilityLabel("Exposure in seconds")
+                        Button("Apply exposure and ISO") { editing = false; if let i = Double(iso), let e = Double(exposure) { lab.exposure(iso: i, seconds: e) } }
+                            .buttonStyle(.bordered).frame(minHeight: 44).disabled(!lab.active || lab.busy || Double(iso) == nil || Double(exposure) == nil)
+                    }
+                    Text(lab.status).font(.footnote)
+                    Button("Stop camera") { editing = false; showEditor = false; agreed = false; manual = false; lab.stop() }
+                        .buttonStyle(.bordered).frame(minHeight: 44)
+                }
+                .padding(16)
+            }
+            .navigationTitle("Manual camera settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { editing = false; showEditor = false } }
+                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { editing = false } }
+            }
+        }
+        .tint(c.accent)
     }
 }
 
