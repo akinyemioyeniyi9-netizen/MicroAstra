@@ -578,6 +578,12 @@ private struct CameraLabView: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
+    private func exifLine(_ e: CaptureEvidence) -> String {
+        let isoText: String = e.exifISO.map { String(format: "%.0f", $0) } ?? "unavailable"
+        let exposureText: String = e.exifExposureSeconds.map { String(format: "%.6f s", $0) } ?? "unavailable"
+        return "EXIF ISO \(isoText) · EXIF exposure \(exposureText)"
+    }
+
     @ViewBuilder private func records(_ c: LabColors) -> some View {
         LabCard(c: c) {
             HStack {
@@ -593,7 +599,7 @@ private struct CameraLabView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(e.pixelWidth) × \(e.pixelHeight) · \(e.lensType)")
                     Text(String(format: "Reported ISO %.0f · %.6f s · focus %.3f", e.reportedISO, e.reportedExposureSeconds, e.reportedLensPosition))
-                    Text("EXIF ISO " + (e.exifISO.map { String(format: "%.0f", $0) } ?? "unavailable") + " · EXIF exposure " + (e.exifExposureSeconds.map { String(format: "%.6f s", $0) } ?? "unavailable"))
+                    Text(exifLine(e))
                     Text("SHA-256 " + e.sha256).font(.caption.monospaced()).textSelection(.enabled)
                 }
                 .font(.footnote).foregroundColor(c.secondary)
