@@ -35,3 +35,34 @@ check(!LabLayout.fitsWithoutScrolling(available: 300, fixed: 200, rows: 3), "too
 check(!LabLayout.fitsWithoutScrolling(available: .nan, fixed: 0, rows: 0), "invalid reported")
 check(LabLayout.shutter >= 44 && LabLayout.bar >= LabLayout.shutter, "shutter touch target")
 print("Camera lab pure policy checks passed; hardware untested.")
+
+
+// B18.1 arithmetic contract: synthetic unit fixtures only; not physical validation.
+check(LabGray(width: Int.max, height: 8, pixels: []) == nil, "reject oversized dimensions before multiplication")
+check(LabGray(width: 8, height: 8, pixels: [0]) == nil, "reject malformed buffer")
+let endpoints = LabGray(width: 8, height: 8, pixels: Array(repeating: [UInt8(0), UInt8(255)], count: 32).flatMap { $0 })!
+check(abs(endpoints.mean - 0.5) < 0.00000001 && endpoints.endpointFraction == 1, "normalized mean and endpoint fraction")
+let side = 24
+var samples: [UInt8] = []
+var seed: UInt32 = 17
+for _ in 0..<(side*side) {
+    seed = seed &* 1664525 &+ 1013904223
+    samples.append(UInt8((seed >> 24) & 255))
+}
+let fixed = LabGray(width: side, height: side, pixels: samples)!
+func displaced(_ dx: Int, _ dy: Int) -> LabGray {
+    var out = [UInt8](repeating: 0, count: side*side)
+    for y in 0..<side { for x in 0..<side {
+        let xx = x-dx, yy = y-dy
+        if (0..<side).contains(xx) && (0..<side).contains(yy) { out[y*side+x] = samples[yy*side+xx] }
+    }}
+    return LabGray(width: side, height: side, pixels: out)!
+}
+let registered = fixed.compare(displaced(1,-2))
+check(registered?.dx == 1 && registered?.dy == -2, "known signed integer shift")
+check((registered?.baseline ?? 0) > 0 && registered?.aligned == 0, "common-support baseline and aligned RMSE")
+check(fixed.compare(displaced(3,0)) == nil, "reject boundary optimum")
+let flat = LabGray(width: side, height: side, pixels: Array(repeating: 100, count: side*side))!
+check(flat.compare(flat) == nil, "reject ambiguous flat target")
+check(fixed.compare(endpoints) == nil, "reject differing shapes")
+print("B18.1 bounded grayscale arithmetic checks passed; physical JPEG diagnostic untested.")
