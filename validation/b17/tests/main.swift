@@ -66,3 +66,23 @@ let flat = LabGray(width: side, height: side, pixels: Array(repeating: 100, coun
 check(flat.compare(flat) == nil, "reject ambiguous flat target")
 check(fixed.compare(endpoints) == nil, "reject differing shapes")
 print("B18.1 bounded grayscale arithmetic checks passed; physical JPEG diagnostic untested.")
+
+
+// Pair policy tests: metadata is a screening condition, not calibrated evidence.
+func pair(lens: String = "Wide", width: Int = 4000, rf: Double? = 0.5, ri: Double? = 100, rs: Double? = 0.01,
+          focus: Double = 0.5, iso: Double = 100, seconds: Double = 0.01, at: Double = 100) -> LabPairSettings {
+    LabPairSettings(lens: lens, width: width, height: 3000, requestedFocus: rf, requestedISO: ri, requestedSeconds: rs,
+                    focus: focus, iso: iso, seconds: seconds, time: Date(timeIntervalSince1970: at))
+}
+let earlier = pair()
+check(pair(at: 120).matches(earlier), "matched settings")
+check(pair(at: 220).matches(earlier), "inclusive maximum interval")
+check(!pair(at: 221).matches(earlier) && !pair(at: 100).matches(earlier) && !pair(at: 99).matches(earlier), "reject excessive, tied or reversed capture time")
+check(!pair(lens: "Ultra wide", at: 120).matches(earlier), "reject lens mismatch")
+check(!pair(width: 2000, at: 120).matches(earlier), "reject dimension mismatch")
+check(!pair(rf: nil, at: 120).matches(earlier) && !pair(ri: nil, at: 120).matches(earlier) && !pair(rs: nil, at: 120).matches(earlier), "require all manual settings")
+check(!pair(ri: 200, at: 120).matches(earlier), "reject requested setting mismatch")
+check(!pair(focus: 0.6, at: 120).matches(earlier) && !pair(iso: 120, at: 120).matches(earlier) && !pair(seconds: 0.02, at: 120).matches(earlier), "reject reported mismatch")
+check(!pair(iso: .infinity, at: 120).matches(earlier) && !pair(focus: .nan, at: 120).matches(earlier) && !pair(seconds: 0, at: 120).matches(earlier), "reject nonfinite and nonpositive metadata")
+check(!pair(iso: 150, at: 120).matches(pair(iso: 150)), "reject mutually matching but wrong applied settings")
+print("B18.1 pair-screening policy checks passed; calibration and hardware remain untested.")
