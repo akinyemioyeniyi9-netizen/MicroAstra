@@ -136,7 +136,7 @@ print("B18.1A registration classification and controlled-shift checks passed; ph
 
 
 // B18.1B: deterministic known transforms; no claims about physical capture accuracy.
-// Use textured blocks to preserve the exact translation through two 2x box reductions.
+// Preserve coarse texture through two 2x reductions and add fine texture to avoid sampling plateaus.
 let aw = 192, ah = 256
 var arng: UInt32 = 97
 var blockValues: [UInt8] = []
@@ -145,7 +145,10 @@ for _ in 0..<((aw/4)*(ah/4)) {
     blockValues.append(UInt8(32 + ((arng >> 24) % 128)))
 }
 var adaptivePixels: [UInt8] = []
-for y in 0..<ah { for x in 0..<aw { adaptivePixels.append(blockValues[(y/4)*(aw/4)+x/4]) } }
+for y in 0..<ah { for x in 0..<aw {
+    arng = arng &* 1664525 &+ 1013904223
+    adaptivePixels.append(blockValues[(y/4)*(aw/4)+x/4]+UInt8((arng >> 24)%64))
+}}
 let adaptiveRef = LabGray(width:aw,height:ah,pixels:adaptivePixels)!
 func shiftedAdaptive(_ dx: Int,_ dy: Int,brightness: Bool = false) -> LabGray {
     var p = [UInt8](repeating: 96,count:aw*ah)
