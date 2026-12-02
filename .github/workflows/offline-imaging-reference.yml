@@ -1,0 +1,29 @@
+name: Offline imaging reference experiments
+on:
+  pull_request:
+    paths:
+      - 'validation/b18/**'
+      - '.github/workflows/offline-imaging-reference.yml'
+      - 'docs/architecture/bundle-18-offline-imaging.md'
+  push:
+    branches: [main]
+    paths:
+      - 'validation/b18/**'
+      - '.github/workflows/offline-imaging-reference.yml'
+      - 'docs/architecture/bundle-18-offline-imaging.md'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  synthetic-reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 --version
+      - run: python3 -m unittest discover -s validation/b18 -p 'test_*.py'
+      - run: python3 validation/b18/benchmark.py
