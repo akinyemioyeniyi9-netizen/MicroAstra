@@ -480,6 +480,46 @@ import AVFoundation
 import ImageIO
 import CryptoKit
 
+// Dedicated token: revocation stops subsequent decode/algorithm stages and blocks publication.
+private final class LabDiagnosticGate {
+    private let lock = NSLock()
+    private var token: UUID?
+    func activate(_ id: UUID) { lock.lock(); defer { lock.unlock() }; token = id }
+    func revoke() { lock.lock(); defer { lock.unlock() }; token = nil }
+    func allows(_ id: UUID) -> Bool { lock.lock(); defer { lock.unlock() }; return token == id }
+}
+private struct LabNativePixels {
+    let width: Int
+    let height: Int
+    let pixels: [UInt8]
+}
+private struct LabNativeReport {
+    let values: [String: Any]
+    let reference: LabNativePixels
+    var models: [[String: Any]] { values["models"] as? [[String: Any]] ?? [] }
+    var selected: Int { values["selected"] as? Int ?? -1 }
+    var reason: String { values["reason"] as? String ?? "Native report unavailable." }
+    var alignedImages: (UIImage, UIImage)? {
+        guard selected >= 0, selected < models.count,
+              let mask = values["validMask"] as? Data,
+              let aligned = values["aligned"] as? Data,
+              mask.count == reference.pixels.count, aligned.count == reference.pixels.count else { return nil }
+        let ref = zip(reference.pixels, mask).map { $0.1 == 0 ? UInt8(0) : $0.0 }
+        guard let a = Self.image(Data(ref), width: reference.width, height: reference.height),
+              let b = Self.image(aligned, width: reference.width, height: reference.height) else { return nil }
+        return (a,b)
+    }
+    static func image(_ bytes: Data, width: Int, height: Int) -> UIImage? {
+        guard (64...1024).contains(width),(64...1024).contains(height),bytes.count == width*height,
+              let provider = CGDataProvider(data: bytes as CFData),
+              let cg = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 8,
+                               bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(),
+                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { return nil }
+        return UIImage(cgImage: cg)
+    }
+}
 private struct CaptureEvidence: Codable {
     let schemaVersion: Int
     let captureID: UUID
@@ -596,8 +636,8 @@ private struct LabStore {
         let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary)
         return (e, cg.map { UIImage(cgImage: $0) })
     }
-    private func gray(_ e: CaptureEvidence, _ dir: URL, level: Int = 128) throws -> LabGray {
-        guard [128,256,512].contains(level) else { throw LabError.invalid }
+    private func grayBytes(_ e: CaptureEvidence, _ dir: URL, level: Int) throws -> LabNativePixels {
+        guard [128,256,512,1024].contains(level) else { throw LabError.invalid }
         let bytes = try verifiedJPEG(e, dir)
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               CGImageSourceGetCount(source) == 1,
@@ -622,19 +662,29 @@ private struct LabStore {
             ctx.draw(cg, in: CGRect(x: 0, y: 0, width: CGFloat(cg.width), height: CGFloat(cg.height)))
             return true
         }
-        guard drawn, let result = LabGray(width: cg.width, height: cg.height, pixels: pixels) else { throw LabError.invalid }
+        guard drawn else { throw LabError.invalid }
+        return LabNativePixels(width: cg.width, height: cg.height, pixels: pixels)
+    }
+    private func gray(_ e: CaptureEvidence, _ dir: URL, level: Int = 128) throws -> LabGray {
+        let raw = try grayBytes(e, dir, level: level)
+        guard let result = LabGray(width: raw.width, height: raw.height, pixels: raw.pixels) else { throw LabError.invalid }
         return result
     }
-    func experiment() throws -> LabExperiment {
+    func experiment(pairOffset: Int, cancelled: () -> Bool) throws -> LabExperiment {
+        func checkpoint() throws { if cancelled() { throw LabError.invalid } }
+        try checkpoint()
         let all = try candidates()
-        guard let (e, dir) = all.last else { throw LabError.missing }
+        guard !all.isEmpty, pairOffset >= 0, pairOffset <= max(0,all.count-2) else { throw LabError.missing }
+        let movingIndex = all.count-1-pairOffset
+        let (e, dir) = all[movingIndex]
         let g = try gray(e, dir)
         var reports: [LabRegistration] = []
         var adaptive: LabAdaptiveResult?
+        var native: LabNativeReport?
         var otherHash: String? = nil
         var reason = "Two distinct, matched records are required for a paired diagnostic."
-        if all.count >= 2 {
-            let (p, pd) = all[all.count-2]
+        if movingIndex >= 1 {
+            let (p, pd) = all[movingIndex-1]
             // Reported settings are screening checks, not calibration. Both must be manually set.
             func settings(_ item: CaptureEvidence) -> LabPairSettings {
                 LabPairSettings(lens: item.lensType, width: item.pixelWidth, height: item.pixelHeight,
@@ -645,23 +695,34 @@ private struct LabStore {
             let sameSettings = settings(e).matches(settings(p)) &&
                 p.focusMode == e.focusMode && p.exposureMode == e.exposureMode
             if p.sha256 != e.sha256 && sameSettings {
+                try checkpoint()
                 let previous = try gray(p, pd)
                 otherHash = p.sha256
                 reports.append(previous.diagnose(g, level: 128))
                 for level in [256,512] {
                     // A separate experiment at each resolution; no automatic winner selection.
-                    if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical { throw LabError.invalid }
+                    try checkpoint()
                     let ref = try gray(p, pd, level: level)
+                    try checkpoint()
                     let mov = try gray(e, dir, level: level)
                     reports.append(ref.diagnose(mov, level: level))
                     if level == 256 {
-                        adaptive = ref.adaptive(mov) {
-                            let thermal = ProcessInfo.processInfo.thermalState
-                            return thermal == .serious || thermal == .critical
-                        }
+                        adaptive = ref.adaptive(mov, cancelled: cancelled)
                     }
                 }
-                reason = "Matched pair screened. Review each scale independently; no independent ground truth."
+                try checkpoint()
+                let nr = try grayBytes(p, pd, level: 1024)
+                try checkpoint()
+                let nm = try grayBytes(e, dir, level: 1024)
+                try checkpoint()
+                if nr.width == nm.width && nr.height == nm.height {
+                    // Native call is bounded and synchronous; an invalidated run cannot publish.
+                    let values = MARegistrationBridge.analyze(reference: Data(nr.pixels), moving: Data(nm.pixels),
+                                                              width: nr.width, height: nr.height)
+                    try checkpoint()
+                    native = LabNativeReport(values: values, reference: nr)
+                }
+                reason = "Matched pair screened. Independent physical ground truth is not available."
             } else if p.sha256 == e.sha256 { reason = "Pair rejected: identical original hashes." }
             else if p.lensType != e.lensType { reason = "Pair rejected: different physical lenses." }
             else if p.pixelWidth != e.pixelWidth || p.pixelHeight != e.pixelHeight { reason = "Pair rejected: different original dimensions." }
@@ -669,7 +730,8 @@ private struct LabStore {
             else if e.capturedAt.timeIntervalSince(p.capturedAt) <= 0 || e.capturedAt.timeIntervalSince(p.capturedAt) > 120 { reason = "Pair rejected: capture interval outside (0, 120] seconds." }
             else { reason = "Pair rejected: requested/reported settings, modes or provisional tolerance mismatch." }
         }
-        return LabExperiment(gray: g, hash: e.sha256, otherHash: otherHash, reports: reports, adaptive: adaptive, reason: reason)
+        try checkpoint()
+        return LabExperiment(gray: g, hash: e.sha256, otherHash: otherHash, reports: reports, adaptive: adaptive, native: native, reason: reason)
     }
     func clear() throws {
         if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
@@ -682,6 +744,7 @@ private struct LabExperiment {
     let otherHash: String?
     let reports: [LabRegistration]
     let adaptive: LabAdaptiveResult?
+    let native: LabNativeReport?
     let reason: String
     var image: UIImage? { Self.display(gray) }
     static func display(_ gray: LabGray) -> UIImage? {
@@ -725,25 +788,31 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
     @Published private(set) var experimentBusy = false
     @Published private(set) var experimentStatus = ""
     private var experimentToken: UUID?
+    private let diagnosticGate = LabDiagnosticGate()
     func invalidateExperiment() {
         // Discard publication immediately; keep the worker busy until it actually returns.
-        experimentToken = nil; experiment = nil; experimentStatus = ""
+        diagnosticGate.revoke(); experimentToken = nil; experiment = nil; experimentStatus = ""
     }
-    func runExperiment() {
+    func runExperiment(pairOffset: Int) {
         guard !active, !starting, !busy, !experimentBusy, count > 0,
               UIApplication.shared.applicationState == .active,
               ProcessInfo.processInfo.thermalState != .serious, ProcessInfo.processInfo.thermalState != .critical else { return }
         invalidateExperiment()
         let token = UUID()
-        experimentToken = token; experimentBusy = true
-        let localStore = store
+        experimentToken = token; experimentBusy = true; diagnosticGate.activate(token)
+        let localStore = store, gate = diagnosticGate
         queue.async { [weak self] in
-            let result = autoreleasepool { Result { try localStore.experiment() } }
+            let result = autoreleasepool { Result {
+                try localStore.experiment(pairOffset: pairOffset) {
+                    let thermal = ProcessInfo.processInfo.thermalState
+                    return !gate.allows(token) || thermal == .serious || thermal == .critical
+                }
+            } }
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.experimentBusy = false
                 guard self.experimentToken == token else { return }
-                self.experimentToken = nil
+                self.diagnosticGate.revoke(); self.experimentToken = nil
                 guard !self.active, !self.starting, UIApplication.shared.applicationState == .active,
                       ProcessInfo.processInfo.thermalState != .serious, ProcessInfo.processInfo.thermalState != .critical else { return }
                 switch result {
@@ -1069,6 +1138,8 @@ private struct CameraLabView: View {
     @State private var manual = false
     @State private var deleting = false
     @State private var sameScene = false
+    @State private var pairOffset = 0
+    @State private var showLegacyReports = false
     @State private var showEditor = false
     @FocusState private var editing: Bool
 
@@ -1101,6 +1172,7 @@ private struct CameraLabView: View {
             if phase != .active { sameScene = false; showEditor = false; editing = false; lab.invalidateExperiment() }
             if phase == .background || (phase == .inactive && (lab.active || lab.starting)) { agreed = false; lab.stop("App left foreground. Restart explicitly.") }
         }
+        .onChange(of: lab.count) { _ in pairOffset = 0; sameScene = false; lab.invalidateExperiment() }
         .onDisappear { agreed = false; sameScene = false; showEditor = false; lab.invalidateExperiment(); lab.stop() }
         .confirmationDialog("Delete all local test records?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete originals and metadata", role: .destructive) { lab.clearRecords() }
@@ -1193,11 +1265,19 @@ private struct CameraLabView: View {
     // B18.1 offline diagnostic. No camera access, no export or persisted derived images.
     @ViewBuilder private func experimentCard(_ c: LabColors) -> some View {
         LabCard(c: c) {
-            Text("Real JPEG diagnostic · Bundle 18.1B").font(.headline).foregroundColor(c.text)
-            Text("Personal indoor research only. Hash-checked original JPEGs; 128-pixel preview, fixed-scale baseline and adaptive translation experiment. Derived grayscale display, not optical or scientific validation. No export or saved derived image.").font(.footnote).foregroundColor(c.secondary)
-            Toggle("I used the same stationary indoor target for the latest records.", isOn: $sameScene)
+            Text("Integrated imaging engine · Bundle 18.2").font(.headline).foregroundColor(c.text)
+            Text("Personal indoor research only. Local hash-checked JPEGs, up to 1024-pixel geometric registration. Derived grayscale evidence only; no optical or scientific validation, export or saved derived image.").font(.footnote).foregroundColor(c.secondary)
+            if lab.count >= 2 {
+                Picker("Adjacent stored pair", selection: $pairOffset) {
+                    ForEach(0..<(lab.count-1), id: \.self) { offset in
+                        Text(offset == 0 ? "Latest pair · \(lab.count-1) and \(lab.count)" : "Records \(lab.count-offset-1) and \(lab.count-offset)").tag(offset)
+                    }
+                }.disabled(lab.active || lab.starting || lab.busy || lab.experimentBusy)
+                    .onChange(of: pairOffset) { _ in sameScene = false; lab.invalidateExperiment() }
+            }
+            Toggle("I used the same stationary indoor target for the selected records.", isOn: $sameScene)
                 .onChange(of: sameScene) { if !$0 { lab.invalidateExperiment() } }
-            Button("Run local JPEG diagnostic") { lab.runExperiment() }
+            Button("Run integrated JPEG diagnostic") { lab.runExperiment(pairOffset: pairOffset) }
                 .buttonStyle(.bordered)
                 .frame(minHeight: 44)
                 .disabled(!sameScene || scene != .active || lab.active || lab.starting || lab.busy || lab.experimentBusy || lab.count == 0)
@@ -1210,16 +1290,83 @@ private struct CameraLabView: View {
                 }
                 Text("Derived preview: \(report.gray.width) × \(report.gray.height)")
                 Text(String(format: "Mean normalized gray %.4f · endpoint fraction %.4f", report.gray.mean, report.gray.endpointFraction))
-                Text("Latest SHA-256 " + report.hash).font(.caption.monospaced())
-                if let hash = report.otherHash { Text("Previous SHA-256 " + hash).font(.caption.monospaced()) }
+                Text("Selected moving SHA-256 " + report.hash).font(.caption.monospaced())
+                if let hash = report.otherHash { Text("Selected reference SHA-256 " + hash).font(.caption.monospaced()) }
                 Text(report.reason).font(.footnote)
                 Text(String(format: "Latest preview SD %.5f · mean edge difference %.5f", report.gray.standardDeviation, report.gray.meanEdgeDifference))
                     .font(.footnote)
-                if let adaptive = report.adaptive { adaptiveCard(adaptive) }
-                ForEach(report.reports, id: \.level) { scale in
-                    registrationCard(scale)
+                if let native = report.native { nativeCard(native) }
+                DisclosureGroup("Legacy registration benchmarks", isExpanded: $showLegacyReports) {
+                    if let adaptive = report.adaptive { adaptiveCard(adaptive) }
+                    ForEach(report.reports, id: \.level) { scale in registrationCard(scale) }
                 }
                 Text("Scores measure decoded JPEG disagreement, not alignment accuracy or optical resolution. Higher-resolution tests use a fixed sample stride; scores across scales are not directly comparable.").font(.footnote)
+            }
+        }
+    }
+
+    private func nativeNumber(_ values: [String: Any], _ key: String) -> Double {
+        (values[key] as? NSNumber)?.doubleValue ?? -1
+    }
+    @ViewBuilder private func nativeCard(_ report: LabNativeReport) -> some View {
+        Divider()
+        Text("OpenCV \(report.values["version"] as? String ?? "unknown") · shared native engine").font(.headline)
+        Text(report.reason).font(.footnote)
+        Text("\(report.reference.width) × \(report.reference.height) processing pixels")
+        Text("Detector \(report.values["detector"] as? String ?? "none") · SIFT \(report.values["siftMatches"] as? Int ?? 0) · ORB \(report.values["orbMatches"] as? Int ?? 0) reciprocal matches").font(.caption)
+        Text("Fitting \(report.values["trainingMatches"] as? Int ?? 0) · held out \(report.values["validationMatches"] as? Int ?? 0)").font(.caption)
+        if report.values["phaseAvailable"] as? Bool == true {
+            Text(String(format:"Exploratory phase shift (%.2f, %.2f), response %.4f",
+                        nativeNumber(report.values,"phaseX"),nativeNumber(report.values,"phaseY"),nativeNumber(report.values,"phaseResponse"))).font(.caption)
+        }
+        ForEach(report.models.indices, id: \.self) { index in
+            nativeModel(report.models[index], selected: report.selected == index)
+        }
+        if let (a,b) = report.alignedImages {
+            HStack {
+                VStack { Text("Reference on valid support"); Image(uiImage:a).resizable().scaledToFit() }
+                VStack { Text("Warped moving on valid support"); Image(uiImage:b).resizable().scaledToFit() }
+            }.font(.caption).frame(maxHeight:200).accessibilityLabel("Derived reference and geometrically aligned image, invalid overlap black")
+        }
+        if let reason = report.values["eccReason"] as? String,!reason.isEmpty {
+            Text("Exploratory ECC · \(reason)").font(.caption)
+            Text(String(format:"ECC %.5f · median transfer error %.4f px",nativeNumber(report.values,"ecc"),nativeNumber(report.values,"eccMedianError"))).font(.caption)
+        }
+        Text("Known-transform control on decoded reference").font(.headline)
+        Text(report.values["controlAccepted"] as? Bool == true ? "Control passed provisional 3 px limit" : "Control unverified or rejected")
+        Text(report.values["controlReason"] as? String ?? "No control result").font(.caption)
+        if nativeNumber(report.values,"controlMaxError") >= 0 {
+            Text(String(format:"Maximum corner error %.4f px",nativeNumber(report.values,"controlMaxError"))).font(.caption)
+        }
+        Text(String(format:"Pair engine %.3f s · pair + control %.3f s",nativeNumber(report.values,"seconds"),nativeNumber(report.values,"totalSeconds"))).font(.caption)
+        if nativeNumber(report.values,"residentBefore") > 0 && nativeNumber(report.values,"residentAfter") > 0 {
+            Text(String(format:"Process resident memory before %.1f MiB · after %.1f MiB · lifetime peak %.1f MiB",
+                        nativeNumber(report.values,"residentBefore")/1048576,nativeNumber(report.values,"residentAfter")/1048576,
+                        nativeNumber(report.values,"processLifetimePeak")/1048576)).font(.caption)
+            Text("Process-wide measurements, not isolated algorithm peak memory.").font(.caption)
+        }
+        Text("Known digital transforms are not physical calibration. Geometry is selected using internal checks; lower image error can reflect interpolation. No optical enhancement, fusion or scientific claim.").font(.footnote)
+    }
+    @ViewBuilder private func nativeModel(_ model: [String: Any], selected: Bool) -> some View {
+        Divider()
+        Text((model["name"] as? String ?? "Model") + (selected ? " · selected prototype" : "")).font(.headline)
+        Text(model["reason"] as? String ?? "Unavailable").font(.caption)
+        Text(String(format:"Overlap %.1f%% · held-out median error %.3f px · fit/held inliers %d/%d",
+                    nativeNumber(model,"overlap")*100,nativeNumber(model,"medianError"),
+                    model["trainingInliers"] as? Int ?? 0, model["validationInliers"] as? Int ?? 0)).font(.caption)
+        if nativeNumber(model,"baselineRMSE") >= 0 {
+            Text(String(format:"Raw RMSE %.6f → %.6f · correlation %.4f → %.4f",nativeNumber(model,"baselineRMSE"),nativeNumber(model,"alignedRMSE"),
+                        nativeNumber(model,"baselineCorrelation"),nativeNumber(model,"alignedCorrelation"))).font(.caption)
+        }
+        if let matrix = model["transform"] as? [NSNumber] {
+            Text("Ref → moving matrix: " + matrix.map { String(format:"%.5f",$0.doubleValue) }.joined(separator:", ")).font(.caption.monospaced())
+        }
+        if let tiles = model["tiles"] as? [[String: Any]] {
+            ForEach(tiles.indices, id: \.self) { i in
+                let tile = tiles[i]
+                Text(String(format:"Tile %d · %@ · matches/inliers %d/%d · median %.3f px · correlation %.4f",i+1,
+                            tile["pass"] as? Bool == true ? "pass" : "reject",tile["matches"] as? Int ?? 0,tile["inliers"] as? Int ?? 0,
+                            nativeNumber(tile,"medianError"),nativeNumber(tile,"correlation"))).font(.caption)
             }
         }
     }
@@ -1401,7 +1548,35 @@ private struct CameraLabView: View {
     }
 }
 
+#if targetEnvironment(simulator)
+// CI-only synthetic controls; does not instantiate CameraLabView or use any capture records.
+private struct NativeSimulatorControls: View {
+    @State private var status = "Running synthetic imaging controls"
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("MicroAstra native imaging controls").font(.headline)
+            Text(status)
+            Text("Simulator synthetic fixtures only. Camera inactive. No optical claim.").font(.caption)
+        }.padding().task {
+            let passed = await Task.detached { MARegistrationBridge.runSimulatorControls() }.value
+            status = passed ? "PASS" : "FAIL"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("microastra-native-controls")
+            try? Data(status.utf8).write(to: url, options: .atomic)
+        }
+    }
+}
+#endif
 @main struct MicroAstraCameraLabApp: App {
-    var body: some Scene { WindowGroup { CameraLabView() } }
+    var body: some Scene {
+        WindowGroup {
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-cameralab.nativeControls") {
+                NativeSimulatorControls()
+            } else { CameraLabView() }
+            #else
+            CameraLabView()
+            #endif
+        }
+    }
 }
 #endif
