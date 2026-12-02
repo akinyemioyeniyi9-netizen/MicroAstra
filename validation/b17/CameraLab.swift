@@ -321,9 +321,10 @@ extension LabGray {
         else { return finish("Adaptive experiment requires equal 112–256 px dimensions divisible by four.") }
         if cancelled() { return finish("Adaptive experiment cancelled.") }
         result.phase = LabPhase.estimate(a2,b2)
+        if cancelled() { return finish("Adaptive experiment cancelled.") }
         let cap = 8_000_000
         // ZNCC cost 1-rho; brightness offset and positive gain invariant on identical sample locations.
-        // Fit uses even checkerboard sites; tile validation uses disjoint odd sites.
+        // Fit uses a fixed grid; tile validation uses a disjoint horizontally offset grid.
         func score(_ a: LabGray,_ m: LabGray,_ dx: Int,_ dy: Int,_ points: [Int]) -> (cost: Double, mse: Double)? {
             guard !cancelled(),!points.isEmpty,result.evaluations <= cap-points.count else { return nil }
             result.evaluations += points.count
@@ -376,7 +377,7 @@ extension LabGray {
             guard let stage = search(a2,b2,64,0,0,radius,12,coarseFit) else { return finish("Coarse search stopped: insufficient texture, cancellation or work cap.") }
             result.stages.append(stage)
             coarse = stage
-            if !stage.boundary && stage.gap > 0.0001 { break }
+            if !stage.boundary && stage.gap > 0.0001 && stage.score <= 0.4 { break }
         }
         guard var best = coarse,!best.boundary,best.gap > 0.0001,best.score <= 0.4 else { return finish("Coarse translation rejected: ambiguous, boundary or weak normalized correlation.") }
         for (a,m,level,maxShift,step) in [(a1,b1,128,24,2),(self,b,256,48,4)] {
@@ -428,6 +429,7 @@ extension LabGray {
             let cost = error/Double(held.count)
             if cost < fractional.mse { fractional = LabFractionalScore(dx:xx,dy:yy,mse:cost) }
         }}
+        if cancelled() { return finish("Adaptive experiment cancelled.") }
         result.shiftX = dx; result.shiftY = dy
         result.baseline = sqrt(zero.mse); result.aligned = sqrt(aligned.mse)
         result.fractional = fractional
@@ -1188,7 +1190,7 @@ private struct CameraLabView: View {
     @ViewBuilder private func experimentCard(_ c: LabColors) -> some View {
         LabCard(c: c) {
             Text("Real JPEG diagnostic · Bundle 18.1B").font(.headline).foregroundColor(c.text)
-            Text("Personal indoor research only. Hash-checked original JPEGs; 128-pixel preview and bounded 128/256/512-pixel registration experiments. Derived grayscale display, not optical or scientific validation. No export or saved derived image.").font(.footnote).foregroundColor(c.secondary)
+            Text("Personal indoor research only. Hash-checked original JPEGs; 128-pixel preview, fixed-scale baseline and adaptive translation experiment. Derived grayscale display, not optical or scientific validation. No export or saved derived image.").font(.footnote).foregroundColor(c.secondary)
             Toggle("I used the same stationary indoor target for the latest records.", isOn: $sameScene)
                 .onChange(of: sameScene) { if !$0 { lab.invalidateExperiment() } }
             Button("Run local JPEG diagnostic") { lab.runExperiment() }
