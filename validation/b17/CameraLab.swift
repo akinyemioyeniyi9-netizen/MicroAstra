@@ -303,7 +303,10 @@ extension LabGray {
         var out = [UInt8](); out.reserveCapacity(w*h)
         for y in 0..<h { for x in 0..<w {
             let i = 2*y*width+2*x
-            out.append(UInt8((Int(pixels[i])+Int(pixels[i+1])+Int(pixels[i+width])+Int(pixels[i+width+1])+2)/4))
+            let top: Int = Int(pixels[i]) + Int(pixels[i + 1])
+            let bottom: Int = Int(pixels[i + width]) + Int(pixels[i + width + 1])
+            let average: Int = (top + bottom + 2) / 4
+            out.append(UInt8(average))
         }}
         return LabGray(width:w,height:h,pixels:out)
     }
@@ -422,8 +425,9 @@ extension LabGray {
             var error = 0.0
             for p in held {
                 let q = p+iy*width+ix
-                let v = (1-ay)*((1-ax)*Double(b.pixels[q])+ax*Double(b.pixels[q+1])) +
-                    ay*((1-ax)*Double(b.pixels[q+width])+ax*Double(b.pixels[q+width+1]))
+                let top: Double = (1-ax)*Double(b.pixels[q]) + ax*Double(b.pixels[q+1])
+                let bottom: Double = (1-ax)*Double(b.pixels[q+width]) + ax*Double(b.pixels[q+width+1])
+                let v: Double = (1-ay)*top + ay*bottom
                 let d = (Double(pixels[p])-v)/255; error += d*d
             }
             let cost = error/Double(held.count)
