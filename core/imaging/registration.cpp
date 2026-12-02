@@ -9,6 +9,8 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <set>
+#include <tuple>
 #include <utility>
 
 namespace ma::imaging {
@@ -76,12 +78,17 @@ Matches match(const cv::Mat& a,const cv::Mat& b,bool sift) {
     matcher.knnMatch(da,db,f,2); matcher.knnMatch(db,da,r,2);
     auto ratio=[](const std::vector<cv::DMatch>& m) { return m.size()==2 && m[0].distance<.78f*m[1].distance; };
     Matches out;
+    std::set<std::pair<int,int>> usedReference,usedMoving;
     for(const auto& v:f) {
         if(!ratio(v)) continue;
         auto m=v[0];
         if(m.trainIdx<0||m.trainIdx>=static_cast<int>(r.size())||!ratio(r[m.trainIdx])||
             r[m.trainIdx][0].trainIdx!=m.queryIdx) continue;
-        out.a.push_back(ka[m.queryIdx].pt);out.b.push_back(kb[m.trainIdx].pt);
+        auto p=ka[m.queryIdx].pt,q=kb[m.trainIdx].pt;
+        std::pair<int,int> pa{cvRound(p.x),cvRound(p.y)},pb{cvRound(q.x),cvRound(q.y)};
+        if(usedReference.count(pa)||usedMoving.count(pb))continue;
+        usedReference.insert(pa);usedMoving.insert(pb);
+        out.a.push_back(p);out.b.push_back(q);
     }
     return out;
 }
@@ -173,8 +180,11 @@ Report analyze(const cv::Mat& a,const cv::Mat& b) {
     auto sift=match(a,b,true),orb=match(a,b,false);
     r.siftMatches=int(sift.a.size());r.orbMatches=int(orb.a.size());
     // Select detector by support before fitting, not by eventual residual.
-    auto [fit,held]=split(r.siftMatches>=24?sift:orb,a.cols,a.rows);
-    r.detector=r.siftMatches>=24?"SIFT":"ORB";
+    auto coverage=[&](const Matches& m){std::array<int,4> n{};for(auto p:m.a)++n[quadrant(p,a.cols,a.rows)];
+        return *std::min_element(n.begin(),n.end());};
+    bool preferSift=r.siftMatches>=24 && (coverage(sift)>=6 || coverage(sift)>=coverage(orb));
+    auto [fit,held]=split(preferSift?sift:orb,a.cols,a.rows);
+    r.detector=preferSift?"SIFT":"ORB";
     r.trainingMatches=int(fit.a.size());r.validationMatches=int(held.a.size());
     if(fit.a.size()<12||held.a.size()<8){r.reason="Rejected: insufficient reciprocal feature correspondences.";return r;}
     auto attempt=[&](std::string name,auto fn){

@@ -44,6 +44,6 @@ int main(){
     cv::Mat flat(a.size(),CV_8U,cv::Scalar(100));check(registerPair(view(a),view(flat)).selected<0,"flat target rejection");
     cv::Mat noise(a.size(),CV_8U);cv::RNG rng(128);rng.fill(noise,cv::RNG::UNIFORM,0,255);check(registerPair(view(a),view(noise)).selected<0,"unrelated target rejection");
     auto malformed=view(a);malformed.bytes--;check(registerPair(malformed,view(a)).selected<0,"invalid length rejection");
-    cv::Mat shifted;cv::warpAffine(a,shifted,(cv::Mat_<double>(2,3)<<1,0,190,0,1,0),a.size());check(registerPair(view(a),view(shifted)).selected<0,"low overlap rejection");
+    cv::Mat shifted,largeShift=(cv::Mat_<double>(2,3)<<1,0,190,0,1,0);cv::warpAffine(a,shifted,largeShift,a.size());check(registerPair(view(a),view(shifted)).selected<0,"low overlap rejection");
     std::cout<<"Integrated imaging known-transform and rejection controls passed; physical accuracy NOT_TESTED.\n";
 }
