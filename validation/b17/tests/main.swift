@@ -133,3 +133,56 @@ let halfProbe = LabGray(width: side,height: side,pixels: blended)!.diagnose(fixe
 check(halfProbe.comparison?.dx == 0 && halfProbe.comparison?.dy == 0, "fractional fixture integer baseline")
 check(halfProbe.fractional?.dx == 0.5 && halfProbe.fractional?.dy == 0 && (halfProbe.fractional?.mse ?? 1) < (halfProbe.top.first?.mse ?? 0), "exploratory half-pixel probe improves synthetic fractional fixture")
 print("B18.1A registration classification and controlled-shift checks passed; physical JPEG performance NOT_TESTED.")
+
+
+// B18.1B: deterministic known transforms; no claims about physical capture accuracy.
+// Use textured blocks to preserve the exact translation through two 2x box reductions.
+let aw = 192, ah = 256
+var arng: UInt32 = 97
+var blockValues: [UInt8] = []
+for _ in 0..<((aw/4)*(ah/4)) {
+    arng = arng &* 1664525 &+ 1013904223
+    blockValues.append(UInt8(32 + ((arng >> 24) % 128)))
+}
+var adaptivePixels: [UInt8] = []
+for y in 0..<ah { for x in 0..<aw { adaptivePixels.append(blockValues[(y/4)*(aw/4)+x/4]) } }
+let adaptiveRef = LabGray(width:aw,height:ah,pixels:adaptivePixels)!
+func shiftedAdaptive(_ dx: Int,_ dy: Int,brightness: Bool = false) -> LabGray {
+    var p = [UInt8](repeating: 96,count:aw*ah)
+    for y in 0..<ah { for x in 0..<aw {
+        let xx = x-dx, yy = y-dy
+        if (0..<aw).contains(xx) && (0..<ah).contains(yy) {
+            let v = Int(adaptivePixels[yy*aw+xx])
+            p[y*aw+x] = UInt8(brightness ? v+24 : v)
+        }
+    }}
+    return LabGray(width:aw,height:ah,pixels:p)!
+}
+let adaptiveMoving = shiftedAdaptive(16,-20)
+let expanded = adaptiveRef.adaptive(adaptiveMoving)
+check(expanded.shiftX == 16 && expanded.shiftY == -20, "recover known shift outside original fixed range: \(expanded.reason)")
+check(expanded.stages.count >= 4 && expanded.stages.contains(where: {$0.radius >= 6}),"coarse range expansion")
+check(expanded.validationTiles == 4 && expanded.aligned == 0 && (expanded.baseline ?? 0)>0,"four held-out tiles and raw residual")
+check(expanded.reference?.pixels == expanded.moving?.pixels,"same-support aligned crops")
+check(expanded.evaluations <= 8_000_000 && expanded.elapsed.isFinite,"adaptive sample cap and timing")
+check(expanded.phase?.dx == 4 && expanded.phase?.dy == -5,"phase correlation signed coarse shift")
+let brightness = adaptiveRef.adaptive(shiftedAdaptive(16,-20,brightness:true))
+check(brightness.shiftX == 16 && brightness.shiftY == -20 && brightness.validationTiles == 4,"offset-brightness normalized match: \(brightness.reason)")
+let negative = adaptiveRef.adaptive(shiftedAdaptive(-20,16))
+check(negative.shiftX == -20 && negative.shiftY == 16,"negative horizontal positive vertical shift")
+let stationary = adaptiveRef.adaptive(adaptiveRef)
+check(stationary.shiftX == 0 && stationary.shiftY == 0,"stationary exact integer candidate")
+let beyond = adaptiveRef.adaptive(shiftedAdaptive(48,0))
+check(beyond.shiftX == nil && beyond.fractional == nil,"outer-boundary shift rejected")
+let flatAdaptive = LabGray(width:aw,height:ah,pixels:[UInt8](repeating:100,count:aw*ah))!
+check(flatAdaptive.adaptive(flatAdaptive).shiftX == nil,"flat texture rejected")
+check(adaptiveRef.adaptive(flatAdaptive).shiftX == nil,"flat moving target rejected")
+check(adaptiveRef.adaptive(adaptiveRef,cancelled:{true}).shiftX == nil,"cancel before work")
+check(adaptiveRef.adaptive(fixed).shiftX == nil,"incompatible shape rejected")
+var piecewise = adaptiveMoving.pixels
+let otherTranslation = shiftedAdaptive(-16,20)
+for y in (ah/2)..<ah { for x in 0..<aw { piecewise[y*aw+x] = otherTranslation.pixels[y*aw+x] } }
+let nontranslation = LabGray(width:aw,height:ah,pixels:piecewise)!
+check(adaptiveRef.adaptive(nontranslation).shiftX == nil,"inconsistent spatial translations rejected")
+print("B18.1B controlled shift, brightness, phase, nontranslation and bound checks passed; physical accuracy NOT_TESTED.")
+print("B18.1B synthetic host work: \(expanded.evaluations) sampled comparisons in \(expanded.elapsed) seconds including phase; not a physical benchmark.")
