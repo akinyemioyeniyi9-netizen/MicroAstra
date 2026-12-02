@@ -84,6 +84,31 @@ struct LabGrayComparison {
     let aligned: Double
 }
 
+// Engineering pair screening only: no calibrated tolerance or independent ground truth.
+struct LabPairSettings {
+    let lens: String
+    let width, height: Int
+    let requestedFocus, requestedISO, requestedSeconds: Double?
+    let focus, iso, seconds: Double
+    let time: Date
+    func matches(_ other: LabPairSettings) -> Bool {
+        guard lens == other.lens, width == other.width, height == other.height,
+              let rf = requestedFocus, let ri = requestedISO, let rs = requestedSeconds,
+              LabPolicy.bounded(rf,0,1), ri.isFinite, ri > 0, rs.isFinite, rs > 0,
+              other.requestedFocus == rf, other.requestedISO == ri, other.requestedSeconds == rs,
+              LabPolicy.bounded(focus,0,1), LabPolicy.bounded(other.focus,0,1),
+              iso.isFinite, iso > 0, other.iso.isFinite, other.iso > 0,
+              seconds.isFinite, seconds > 0, other.seconds.isFinite, other.seconds > 0 else { return false }
+        let elapsed = time.timeIntervalSince(other.time)
+        return elapsed > 0 && elapsed <= 120 && abs(focus-other.focus) <= 0.02 &&
+               abs(iso-other.iso) <= max(1, min(iso,other.iso)*0.02) &&
+               abs(seconds-other.seconds) <= max(0.000001, min(seconds,other.seconds)*0.02) &&
+               abs(focus-rf) <= 0.02 && abs(other.focus-rf) <= 0.02 &&
+               abs(iso-ri) <= max(1,ri*0.02) && abs(other.iso-ri) <= max(1,ri*0.02) &&
+               abs(seconds-rs) <= max(0.000001,rs*0.02) && abs(other.seconds-rs) <= max(0.000001,rs*0.02)
+    }
+}
+
 #if os(iOS)
 import SwiftUI
 import UIKit
@@ -245,16 +270,14 @@ private struct LabStore {
         if all.count >= 2 {
             let (p, pd) = all[all.count-2]
             // Reported settings are screening checks, not calibration. Both must be manually set.
-            let sameSettings = p.lensType == e.lensType && p.pixelWidth == e.pixelWidth && p.pixelHeight == e.pixelHeight &&
-                p.requestedFocus != nil && p.requestedFocus == e.requestedFocus &&
-                p.requestedISO != nil && p.requestedISO == e.requestedISO &&
-                p.requestedExposureSeconds != nil && p.requestedExposureSeconds == e.requestedExposureSeconds &&
-                p.reportedLensPosition.isFinite && e.reportedLensPosition.isFinite &&
-                abs(p.reportedLensPosition-e.reportedLensPosition) <= 0.02 &&
-                p.reportedISO > 0 && e.reportedISO > 0 && abs(p.reportedISO-e.reportedISO) <= max(1,e.reportedISO*0.02) &&
-                p.reportedExposureSeconds > 0 && e.reportedExposureSeconds > 0 &&
-                abs(p.reportedExposureSeconds-e.reportedExposureSeconds) <= max(0.000001,e.reportedExposureSeconds*0.02) &&
-                e.capturedAt.timeIntervalSince(p.capturedAt) > 0 && e.capturedAt.timeIntervalSince(p.capturedAt) <= 120
+            func settings(_ item: CaptureEvidence) -> LabPairSettings {
+                LabPairSettings(lens: item.lensType, width: item.pixelWidth, height: item.pixelHeight,
+                                requestedFocus: item.requestedFocus, requestedISO: item.requestedISO,
+                                requestedSeconds: item.requestedExposureSeconds, focus: item.reportedLensPosition,
+                                iso: item.reportedISO, seconds: item.reportedExposureSeconds, time: item.capturedAt)
+            }
+            let sameSettings = settings(e).matches(settings(p)) &&
+                p.focusMode == e.focusMode && p.exposureMode == e.exposureMode
             if p.sha256 != e.sha256 && sameSettings {
                 let previous = try gray(p, pd)
                 otherHash = p.sha256
@@ -329,7 +352,7 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
         experimentToken = token; experimentBusy = true
         let localStore = store
         queue.async { [weak self] in
-            let result = Result { try localStore.experiment() }
+            let result = autoreleasepool { Result { try localStore.experiment() } }
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.experimentBusy = false
@@ -687,7 +710,7 @@ private struct CameraLabView: View {
         }
         .tint(c.accent)
         .sheet(isPresented: $showEditor) { manualEditor(c) }
-        .onChange(of: cameraMode) { running in if !running { showEditor = false; editing = false } }
+        .onChange(of: cameraMode) { running in if !running { showEditor = false; editing = false; manual = false } }
         .onChange(of: scene) { phase in
             if phase != .active { sameScene = false; showEditor = false; editing = false; lab.invalidateExperiment() }
             if phase == .background || (phase == .inactive && (lab.active || lab.starting)) { agreed = false; lab.stop("App left foreground. Restart explicitly.") }
@@ -731,7 +754,7 @@ private struct CameraLabView: View {
                         }
                         .pickerStyle(.segmented).disabled(lab.active || lab.starting)
                     }
-                    Button { sameScene = false; lab.start(id: lens, acknowledged: agreed) } label: {
+                    Button { sameScene = false; focus = ""; iso = ""; exposure = ""; lab.start(id: lens, acknowledged: agreed) } label: {
                         Label("Start selected camera", systemImage: "video.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 50)
                     }
                     .buttonStyle(.borderedProminent)
@@ -868,11 +891,11 @@ private struct CameraLabView: View {
     @ViewBuilder private func manualPanel(_ c: LabColors) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if lab.focusSupported || preview.manual {
-                Text("Focus position (0–1): " + (focus.isEmpty ? "Not set" : focus))
+                Text("Entered focus (0–1): " + (focus.isEmpty ? "Not set" : focus))
                     .font(.footnote).foregroundColor(c.text)
             }
             if lab.exposureSupported || preview.manual {
-                Text("ISO: " + (iso.isEmpty ? "Not set" : iso) + " · Exposure (s): " + (exposure.isEmpty ? "Not set" : exposure))
+                Text("Entered ISO: " + (iso.isEmpty ? "Not set" : iso) + " · Exposure (s): " + (exposure.isEmpty ? "Not set" : exposure))
                     .font(.footnote).foregroundColor(c.text)
             }
             Button("Edit manual values") { showEditor = true }
