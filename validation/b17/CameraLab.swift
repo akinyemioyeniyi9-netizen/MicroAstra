@@ -1339,6 +1339,12 @@ private struct CameraLabView: View {
             Text(String(format:"Maximum corner error %.4f px",nativeNumber(report.values,"controlMaxError"))).font(.caption)
         }
         Text(String(format:"Pair engine %.3f s · pair + control %.3f s",nativeNumber(report.values,"seconds"),nativeNumber(report.values,"totalSeconds"))).font(.caption)
+        if nativeNumber(report.values,"residentBefore") > 0 && nativeNumber(report.values,"residentAfter") > 0 {
+            Text(String(format:"Process resident memory before %.1f MiB · after %.1f MiB · lifetime peak %.1f MiB",
+                        nativeNumber(report.values,"residentBefore")/1048576,nativeNumber(report.values,"residentAfter")/1048576,
+                        nativeNumber(report.values,"processLifetimePeak")/1048576)).font(.caption)
+            Text("Process-wide measurements, not isolated algorithm peak memory.").font(.caption)
+        }
         Text("Known digital transforms are not physical calibration. Geometry is selected using internal checks; lower image error can reflect interpolation. No optical enhancement, fusion or scientific claim.").font(.footnote)
     }
     @ViewBuilder private func nativeModel(_ model: [String: Any], selected: Bool) -> some View {
@@ -1542,7 +1548,35 @@ private struct CameraLabView: View {
     }
 }
 
+#if targetEnvironment(simulator)
+// CI-only synthetic controls; does not instantiate CameraLabView or use any capture records.
+private struct NativeSimulatorControls: View {
+    @State private var status = "Running synthetic imaging controls"
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("MicroAstra native imaging controls").font(.headline)
+            Text(status)
+            Text("Simulator synthetic fixtures only. Camera inactive. No optical claim.").font(.caption)
+        }.padding().task {
+            let passed = await Task.detached { MARegistrationBridge.runSimulatorControls() }.value
+            status = passed ? "PASS" : "FAIL"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("microastra-native-controls")
+            try? Data(status.utf8).write(to: url, options: .atomic)
+        }
+    }
+}
+#endif
 @main struct MicroAstraCameraLabApp: App {
-    var body: some Scene { WindowGroup { CameraLabView() } }
+    var body: some Scene {
+        WindowGroup {
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-cameralab.nativeControls") {
+                NativeSimulatorControls()
+            } else { CameraLabView() }
+            #else
+            CameraLabView()
+            #endif
+        }
+    }
 }
 #endif

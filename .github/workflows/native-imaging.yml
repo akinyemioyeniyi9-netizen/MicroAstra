@@ -1,0 +1,28 @@
+name: Native imaging contract
+on:
+  pull_request:
+    paths:
+      - 'core/imaging/**'
+      - 'validation/b17/**'
+      - '.github/workflows/native-imaging.yml'
+      - '.github/workflows/ui-preview.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'core/imaging/**'
+      - 'validation/b17/**'
+      - '.github/workflows/native-imaging.yml'
+      - '.github/workflows/ui-preview.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-imaging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build pinned OpenCV and execute native imaging controls
+        run: bash core/imaging/build_host.sh "$RUNNER_TEMP/ma-native"
