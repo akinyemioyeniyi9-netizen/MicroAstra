@@ -86,3 +86,50 @@ check(!pair(focus: 0.6, at: 120).matches(earlier) && !pair(iso: 120, at: 120).ma
 check(!pair(iso: .infinity, at: 120).matches(earlier) && !pair(focus: .nan, at: 120).matches(earlier) && !pair(seconds: 0, at: 120).matches(earlier), "reject nonfinite and nonpositive metadata")
 check(!pair(iso: 150, at: 120).matches(pair(iso: 150)), "reject mutually matching but wrong applied settings")
 print("B18.1 pair-screening policy checks passed; calibration and hardware remain untested.")
+
+
+// B18.1A: known-transform controls. Synthetic fixtures are not real-camera calibration.
+let interior = fixed.diagnose(displaced(1,-2), level: 128)
+check(interior.comparison?.dx == 1 && interior.comparison?.dy == -2, "classified known shift")
+check(interior.top.count == 3 && interior.top[0].mse == 0 && (interior.gap ?? 0) > 0.00001, "candidate scores and gap")
+check(interior.reference?.pixels == interior.aligned?.pixels && interior.reference?.width == side-6, "aligned same-support crops")
+check(interior.fractional?.mse == 0, "exact integer not worsened by fractional probe")
+let bound = fixed.diagnose(displaced(3,0), level: 128)
+check(bound.reason.contains("Search-bound") && bound.comparison == nil && bound.fractional == nil, "boundary rejection and no fractional override")
+let ambiguous = flat.diagnose(flat, level: 128)
+check(ambiguous.reason.lowercased().contains("ambiguous") && ambiguous.comparison == nil && ambiguous.fractional == nil, "ambiguity classification")
+check(flat.standardDeviation < 0.00000001 && flat.meanEdgeDifference == 0, "flat texture metrics")
+check(fixed.standardDeviation > 0 && fixed.meanEdgeDifference > 0, "textured metrics")
+check(fixed.diagnose(endpoints, level: 128).reason.contains("Incompatible"), "shape rejection classification")
+check(fixed.diagnose(fixed, level: 64).reason.contains("Unsupported"), "unsupported scale")
+check(endpoints.diagnose(endpoints, level: 512).reason.contains("Insufficient"), "small common interior")
+check(LabGray(width: 513, height: 8, pixels: []) == nil, "reject beyond 512 cap")
+for (level, shiftX, shiftY) in [(128,1,-2),(256,4,-3),(512,7,-5)] {
+    var rng: UInt32 = 31
+    var texture: [UInt8] = []
+    for _ in 0..<(level*level) {
+        rng = rng &* 1664525 &+ 1013904223
+        texture.append(UInt8((rng >> 24) & 255))
+    }
+    var shifted = [UInt8](repeating: 0, count: level*level)
+    for y in 0..<level { for x in 0..<level {
+        let xx = x-shiftX, yy = y-shiftY
+        if (0..<level).contains(xx) && (0..<level).contains(yy) { shifted[y*level+x] = texture[yy*level+xx] }
+    }}
+    let a = LabGray(width: level, height: level, pixels: texture)!
+    let b = LabGray(width: level, height: level, pixels: shifted)!
+    let r = a.diagnose(b, level: level)
+    check(r.comparison?.dx == shiftX && r.comparison?.dy == shiftY && r.comparison?.aligned == 0, "known shift at \(level)")
+    check(r.evaluations <= 10_000_000 && r.evaluations > 0 && r.samples > 0, "bounded score evaluations")
+    check(r.elapsed.isFinite && r.elapsed >= 0, "timing metric")
+    print("B18.1A synthetic scale \(level): \(r.evaluations) sample evaluations, \(r.elapsed) seconds; not device benchmark.")
+}
+var blended = samples
+for y in 0..<side { for x in 0..<(side-1) {
+    let i = y*side+x
+    blended[i] = UInt8((0.6*Double(samples[i])+0.4*Double(samples[i+1])).rounded())
+}}
+let halfProbe = LabGray(width: side,height: side,pixels: blended)!.diagnose(fixed,level:128)
+check(halfProbe.comparison?.dx == 0 && halfProbe.comparison?.dy == 0, "fractional fixture integer baseline")
+check(halfProbe.fractional?.dx == 0.5 && halfProbe.fractional?.dy == 0 && (halfProbe.fractional?.mse ?? 1) < (halfProbe.top.first?.mse ?? 0), "exploratory half-pixel probe improves synthetic fractional fixture")
+print("B18.1A registration classification and controlled-shift checks passed; physical JPEG performance NOT_TESTED.")
