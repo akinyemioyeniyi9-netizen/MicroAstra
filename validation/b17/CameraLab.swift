@@ -43,7 +43,7 @@ final class LabRunGate {
 
 // Bundle 18.1: bounded decoded-JPEG diagnostics. Not a sensor or optical metric.
 struct LabGray {
-    static let maxSide = 128
+    static let maxSide = 512
     let width: Int
     let height: Int
     let pixels: [UInt8]
@@ -54,27 +54,103 @@ struct LabGray {
     }
     var mean: Double { Double(pixels.reduce(0) { $0 + Int($1) }) / Double(pixels.count) / 255 }
     var endpointFraction: Double { Double(pixels.filter { $0 == 0 || $0 == 255 }.count) / Double(pixels.count) }
+    // B18.1A: image-domain diagnostics only, not a calibrated confidence or sensor metric.
+    var standardDeviation: Double {
+        let m = mean
+        return sqrt(pixels.reduce(0.0) { $0 + pow(Double($1)/255-m, 2) } / Double(pixels.count))
+    }
+    var meanEdgeDifference: Double {
+        var sum = 0
+        for y in 0..<height { for x in 0..<width {
+            let v = Int(pixels[y*width+x])
+            if x+1 < width { sum += abs(v-Int(pixels[y*width+x+1])) }
+            if y+1 < height { sum += abs(v-Int(pixels[(y+1)*width+x])) }
+        }}
+        return Double(sum)/255/Double(height*(width-1)+width*(height-1))
+    }
     func compare(_ moving: LabGray) -> LabGrayComparison? {
-        // Fixed common interior for all candidates, including the unaligned baseline.
-        guard width == moving.width, height == moving.height else { return nil }
-        let r = 3
-        let n = Double((width - 2*r) * (height - 2*r))
+        diagnose(moving, level: 128).comparison
+    }
+    func diagnose(_ moving: LabGray, level: Int) -> LabRegistration {
+        let started = ProcessInfo.processInfo.systemUptime
+        let r: Int, stride: Int
+        switch level {
+        case 128: r = 3; stride = 1
+        case 256: r = 6; stride = 2
+        case 512: r = 12; stride = 4
+        default: return LabRegistration(level: level, reason: "Unsupported diagnostic scale.")
+        }
+        var report = LabRegistration(level: level, radius: r, stride: stride, reason: "Incompatible preview dimensions.")
+        guard width == moving.width, height == moving.height,
+              width <= level, height <= level else { return report }
+        guard width > 2*r, height > 2*r else { report.reason = "Insufficient common interior."; return report }
+        let xs = Array(Swift.stride(from: r, to: width-r, by: stride))
+        let ys = Array(Swift.stride(from: r, to: height-r, by: stride))
+        let n = xs.count*ys.count
+        let candidateCount = (2*r+1)*(2*r+1)
+        guard n > 0, n*(candidateCount+8) <= 10_000_000 else { report.reason = "Search work cap exceeded."; return report }
+        report.samples = n; report.evaluations = n*candidateCount
+        // Every candidate and the baseline use identical reference sample locations.
         func mse(_ dx: Int, _ dy: Int) -> Double {
-            var sum = 0.0
-            for y in r..<(height-r) { for x in r..<(width-r) {
-                let d = (Double(pixels[y*width+x]) - Double(moving.pixels[(y+dy)*width+x+dx])) / 255
+            var sum: Int64 = 0
+            for y in ys { for x in xs {
+                let d = Int64(Int(pixels[y*width+x])-Int(moving.pixels[(y+dy)*width+x+dx]))
                 sum += d*d
             }}
-            return sum/n
+            return Double(sum)/Double(n)/65025
         }
-        var costs: [(Double,Int,Int)] = []
-        for dy in -r...r { for dx in -r...r { costs.append((mse(dx,dy),dx,dy)) } }
-        costs.sort { $0.0 < $1.0 }
-        let first = costs[0]
-        // Prototype ambiguity and search-bound guards, not calibrated confidence.
-        guard costs[1].0-first.0 > 0.00001, abs(first.1) < r, abs(first.2) < r else { return nil }
-        return LabGrayComparison(dx: first.1, dy: first.2,
-                                 baseline: sqrt(mse(0,0)), aligned: sqrt(first.0))
+        var costs: [LabShiftScore] = []
+        for dy in -r...r { for dx in -r...r {
+            costs.append(LabShiftScore(dx: dx, dy: dy, mse: mse(dx,dy)))
+        }}
+        costs.sort {
+            if $0.mse != $1.mse { return $0.mse < $1.mse }
+            if $0.dy != $1.dy { return $0.dy < $1.dy }
+            return $0.dx < $1.dx
+        }
+        let best = costs[0], runner = costs[1]
+        report.top = Array(costs.prefix(3))
+        report.gap = runner.mse-best.mse
+        report.baseline = sqrt(mse(0,0))
+        let ambiguous = runner.mse-best.mse <= 0.00001
+        let boundary = abs(best.dx) == r || abs(best.dy) == r
+        report.reason = ambiguous && boundary ? "Ambiguous candidates and search-bound optimum." :
+            ambiguous ? "Ambiguous candidates: MSE gap at or below 0.00001." :
+            boundary ? "Search-bound optimum: displacement may exceed range." :
+            "Interior integer candidate accepted by prototype guards; not ground truth."
+        if !ambiguous && !boundary {
+            report.comparison = LabGrayComparison(dx: best.dx, dy: best.dy,
+                baseline: report.baseline!, aligned: sqrt(best.mse))
+            // Cropped, same support display only; no fusion or persisted output.
+            var left: [UInt8] = [], right: [UInt8] = []
+            for y in r..<(height-r) { for x in r..<(width-r) {
+                left.append(pixels[y*width+x]); right.append(moving.pixels[(y+best.dy)*width+x+best.dx])
+            }}
+            report.reference = LabGray(width: width-2*r, height: height-2*r, pixels: left)
+            report.aligned = LabGray(width: width-2*r, height: height-2*r, pixels: right)
+            // Exploratory half-pixel bilinear resampling on identical sampled support.
+            // Never substitutes for integer result or overrides any rejection.
+            var fractional = LabFractionalScore(dx: Double(best.dx), dy: Double(best.dy), mse: best.mse)
+            for fy in [-0.5,0.0,0.5] { for fx in [-0.5,0.0,0.5] where fx != 0 || fy != 0 {
+                let dx = Double(best.dx)+fx, dy = Double(best.dy)+fy
+                let ix = Int(floor(dx)), iy = Int(floor(dy))
+                let ax = dx-Double(ix), ay = dy-Double(iy)
+                var sum = 0.0
+                for y in ys { for x in xs {
+                    let q = (y+iy)*width+x+ix
+                    let v = (1-ay)*((1-ax)*Double(moving.pixels[q])+ax*Double(moving.pixels[q+1])) +
+                            ay*((1-ax)*Double(moving.pixels[q+width])+ax*Double(moving.pixels[q+width+1]))
+                    let d = (Double(pixels[y*width+x])-v)/255
+                    sum += d*d
+                }}
+                let cost = sum/Double(n)
+                if cost < fractional.mse { fractional = LabFractionalScore(dx: dx, dy: dy, mse: cost) }
+            }}
+            report.fractional = fractional
+            report.evaluations += 8*n
+        }
+        report.elapsed = ProcessInfo.processInfo.systemUptime-started
+        return report
     }
 }
 struct LabGrayComparison {
@@ -82,6 +158,32 @@ struct LabGrayComparison {
     let dy: Int
     let baseline: Double
     let aligned: Double
+}
+struct LabShiftScore {
+    let dx: Int
+    let dy: Int
+    let mse: Double
+}
+struct LabFractionalScore {
+    let dx: Double
+    let dy: Double
+    let mse: Double
+}
+struct LabRegistration {
+    let level: Int
+    var radius = 0
+    var stride = 0
+    var reason: String
+    var samples = 0
+    var evaluations = 0
+    var elapsed = 0.0
+    var top: [LabShiftScore] = []
+    var gap: Double?
+    var baseline: Double?
+    var comparison: LabGrayComparison?
+    var fractional: LabFractionalScore?
+    var reference: LabGray?
+    var aligned: LabGray?
 }
 
 // Engineering pair screening only: no calibrated tolerance or independent ground truth.
@@ -232,7 +334,8 @@ private struct LabStore {
         let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary)
         return (e, cg.map { UIImage(cgImage: $0) })
     }
-    private func gray(_ e: CaptureEvidence, _ dir: URL) throws -> LabGray {
+    private func gray(_ e: CaptureEvidence, _ dir: URL, level: Int = 128) throws -> LabGray {
+        guard [128,256,512].contains(level) else { throw LabError.invalid }
         let bytes = try verifiedJPEG(e, dir)
         guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
               CGImageSourceGetCount(source) == 1,
@@ -244,9 +347,9 @@ private struct LabStore {
               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: LabGray.maxSide
+                kCGImageSourceThumbnailMaxPixelSize: level
               ] as CFDictionary),
-              (8...LabGray.maxSide).contains(cg.width), (8...LabGray.maxSide).contains(cg.height)
+              (8...level).contains(cg.width), (8...level).contains(cg.height)
         else { throw LabError.invalid }
         var pixels = [UInt8](repeating: 0, count: cg.width*cg.height)
         let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
@@ -264,7 +367,7 @@ private struct LabStore {
         let all = try candidates()
         guard let (e, dir) = all.last else { throw LabError.missing }
         let g = try gray(e, dir)
-        var pair: LabGrayComparison? = nil
+        var reports: [LabRegistration] = []
         var otherHash: String? = nil
         var reason = "Two distinct, matched records are required for a paired diagnostic."
         if all.count >= 2 {
@@ -281,11 +384,18 @@ private struct LabStore {
             if p.sha256 != e.sha256 && sameSettings {
                 let previous = try gray(p, pd)
                 otherHash = p.sha256
-                pair = previous.compare(g)
-                reason = pair == nil ? "Pair rejected: ambiguous registration, incompatible shape or search-bound result." : "Pair diagnostic available. No independent ground truth."
+                reports.append(previous.diagnose(g, level: 128))
+                for level in [256,512] {
+                    // A separate experiment at each resolution; no automatic winner selection.
+                    if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical { throw LabError.invalid }
+                    let ref = try gray(p, pd, level: level)
+                    let mov = try gray(e, dir, level: level)
+                    reports.append(ref.diagnose(mov, level: level))
+                }
+                reason = "Matched pair screened. Review each scale independently; no independent ground truth."
             } else { reason = "Pair rejected: duplicate, different lens/settings/dimensions, missing manual settings or time gap." }
         }
-        return LabExperiment(gray: g, hash: e.sha256, otherHash: otherHash, pair: pair, reason: reason)
+        return LabExperiment(gray: g, hash: e.sha256, otherHash: otherHash, reports: reports, reason: reason)
     }
     func clear() throws {
         if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
@@ -296,9 +406,10 @@ private struct LabExperiment {
     let gray: LabGray
     let hash: String
     let otherHash: String?
-    let pair: LabGrayComparison?
+    let reports: [LabRegistration]
     let reason: String
-    var image: UIImage? {
+    var image: UIImage? { Self.display(gray) }
+    static func display(_ gray: LabGray) -> UIImage? {
         guard let provider = CGDataProvider(data: Data(gray.pixels) as CFData),
               let cg = CGImage(width: gray.width, height: gray.height, bitsPerComponent: 8, bitsPerPixel: 8,
                                bytesPerRow: gray.width, space: CGColorSpaceCreateDeviceGray(),
@@ -807,8 +918,8 @@ private struct CameraLabView: View {
     // B18.1 offline diagnostic. No camera access, no export or persisted derived images.
     @ViewBuilder private func experimentCard(_ c: LabColors) -> some View {
         LabCard(c: c) {
-            Text("Real JPEG diagnostic · Bundle 18.1").font(.headline).foregroundColor(c.text)
-            Text("Personal indoor research only. Hash-checked original JPEGs; maximum 128 pixels per side. Derived grayscale display, not optical or scientific validation. No export or saved derived image.").font(.footnote).foregroundColor(c.secondary)
+            Text("Real JPEG diagnostic · Bundle 18.1A").font(.headline).foregroundColor(c.text)
+            Text("Personal indoor research only. Hash-checked original JPEGs; 128-pixel preview and bounded 128/256/512-pixel registration experiments. Derived grayscale display, not optical or scientific validation. No export or saved derived image.").font(.footnote).foregroundColor(c.secondary)
             Toggle("I used the same stationary indoor target for the latest records.", isOn: $sameScene)
                 .onChange(of: sameScene) { if !$0 { lab.invalidateExperiment() } }
             Button("Run local JPEG diagnostic") { lab.runExperiment() }
@@ -827,13 +938,46 @@ private struct CameraLabView: View {
                 Text("Latest SHA-256 " + report.hash).font(.caption.monospaced())
                 if let hash = report.otherHash { Text("Previous SHA-256 " + hash).font(.caption.monospaced()) }
                 Text(report.reason).font(.footnote)
-                if let pair = report.pair {
-                    Text("Integer shift: \(pair.dx), \(pair.dy) preview pixels")
-                    Text(String(format: "Unaligned RMSE %.5f · aligned RMSE %.5f", pair.baseline, pair.aligned))
-                    Text("Same-support disagreement between two decoded JPEG previews. Lower disagreement is not proof of accuracy, denoising or optical resolution.").font(.footnote)
+                Text(String(format: "Latest preview SD %.5f · mean edge difference %.5f", report.gray.standardDeviation, report.gray.meanEdgeDifference))
+                    .font(.footnote)
+                ForEach(report.reports, id: \.level) { scale in
+                    registrationCard(scale)
                 }
+                Text("Scores measure decoded JPEG disagreement, not alignment accuracy or optical resolution. Higher-resolution tests use a fixed sample stride; scores across scales are not directly comparable.").font(.footnote)
             }
         }
+    }
+
+    @ViewBuilder private func registrationCard(_ scale: LabRegistration) -> some View {
+        Divider()
+        Text("Maximum \(scale.level) px · radius ±\(scale.radius) · stride \(scale.stride)").font(.headline)
+        Text(scale.reason).font(.footnote)
+        if let base = scale.baseline, let gap = scale.gap {
+            Text(String(format: "Baseline RMSE %.6f · runner-up MSE gap %.8f", base, gap))
+            ForEach(Array(scale.top.enumerated()), id: \.offset) { entry in
+                Text(String(format: "Candidate %d: (%d, %d), MSE %.8f", entry.offset+1, entry.element.dx, entry.element.dy, entry.element.mse))
+                    .font(.caption.monospaced())
+            }
+            Text("Candidate scores are exploratory, including rejected candidates.").font(.caption)
+        }
+        if let pair = scale.comparison {
+            Text("Integer shift: \(pair.dx), \(pair.dy) preview pixels")
+            Text(String(format: "Unaligned RMSE %.6f · aligned RMSE %.6f", pair.baseline, pair.aligned))
+            if let a = scale.reference, let b = scale.aligned,
+               let first = LabExperiment.display(a), let second = LabExperiment.display(b) {
+                HStack {
+                    VStack { Text("Reference crop"); Image(uiImage: first).resizable().scaledToFit() }
+                    VStack { Text("Aligned crop"); Image(uiImage: second).resizable().scaledToFit() }
+                }.font(.caption).frame(maxHeight: 170)
+                .accessibilityLabel("Derived reference and integer-aligned JPEG crops, not original images")
+            }
+            if let fractional = scale.fractional {
+                Text(String(format: "Exploratory half-pixel candidate (%.1f, %.1f), RMSE %.6f", fractional.dx, fractional.dy, sqrt(fractional.mse)))
+                    .font(.caption)
+                Text("Bilinear resampling may lower error by smoothing. Not an accepted subpixel measurement.").font(.caption)
+            }
+        }
+        Text(String(format: "%d samples per candidate · %d sample evaluations · %.3f s compute", scale.samples, scale.evaluations, scale.elapsed)).font(.caption)
     }
 
     // MARK: Camera (starting or running): one non-scrolling screen, preview and shutter always visible together
