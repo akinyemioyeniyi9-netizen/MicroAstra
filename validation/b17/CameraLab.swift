@@ -41,6 +41,74 @@ final class LabRunGate {
     func allows(_ value: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return token == value }
 }
 
+// Bundle 18.1: bounded decoded-JPEG diagnostics. Not a sensor or optical metric.
+struct LabGray {
+    static let maxSide = 128
+    let width: Int
+    let height: Int
+    let pixels: [UInt8]
+    init?(width: Int, height: Int, pixels: [UInt8]) {
+        guard (8...Self.maxSide).contains(width), (8...Self.maxSide).contains(height),
+              pixels.count == width * height else { return nil }
+        self.width = width; self.height = height; self.pixels = pixels
+    }
+    var mean: Double { Double(pixels.reduce(0) { $0 + Int($1) }) / Double(pixels.count) / 255 }
+    var endpointFraction: Double { Double(pixels.filter { $0 == 0 || $0 == 255 }.count) / Double(pixels.count) }
+    func compare(_ moving: LabGray) -> LabGrayComparison? {
+        // Fixed common interior for all candidates, including the unaligned baseline.
+        guard width == moving.width, height == moving.height else { return nil }
+        let r = 3
+        let n = Double((width - 2*r) * (height - 2*r))
+        func mse(_ dx: Int, _ dy: Int) -> Double {
+            var sum = 0.0
+            for y in r..<(height-r) { for x in r..<(width-r) {
+                let d = (Double(pixels[y*width+x]) - Double(moving.pixels[(y+dy)*width+x+dx])) / 255
+                sum += d*d
+            }}
+            return sum/n
+        }
+        var costs: [(Double,Int,Int)] = []
+        for dy in -r...r { for dx in -r...r { costs.append((mse(dx,dy),dx,dy)) } }
+        costs.sort { $0.0 < $1.0 }
+        let first = costs[0]
+        // Prototype ambiguity and search-bound guards, not calibrated confidence.
+        guard costs[1].0-first.0 > 0.00001, abs(first.1) < r, abs(first.2) < r else { return nil }
+        return LabGrayComparison(dx: first.1, dy: first.2,
+                                 baseline: sqrt(mse(0,0)), aligned: sqrt(first.0))
+    }
+}
+struct LabGrayComparison {
+    let dx: Int
+    let dy: Int
+    let baseline: Double
+    let aligned: Double
+}
+
+// Engineering pair screening only: no calibrated tolerance or independent ground truth.
+struct LabPairSettings {
+    let lens: String
+    let width, height: Int
+    let requestedFocus, requestedISO, requestedSeconds: Double?
+    let focus, iso, seconds: Double
+    let time: Date
+    func matches(_ other: LabPairSettings) -> Bool {
+        guard lens == other.lens, width == other.width, height == other.height,
+              let rf = requestedFocus, let ri = requestedISO, let rs = requestedSeconds,
+              LabPolicy.bounded(rf,0,1), ri.isFinite, ri > 0, rs.isFinite, rs > 0,
+              other.requestedFocus == rf, other.requestedISO == ri, other.requestedSeconds == rs,
+              LabPolicy.bounded(focus,0,1), LabPolicy.bounded(other.focus,0,1),
+              iso.isFinite, iso > 0, other.iso.isFinite, other.iso > 0,
+              seconds.isFinite, seconds > 0, other.seconds.isFinite, other.seconds > 0 else { return false }
+        let elapsed = time.timeIntervalSince(other.time)
+        return elapsed > 0 && elapsed <= 120 && abs(focus-other.focus) <= 0.02 &&
+               abs(iso-other.iso) <= max(1, min(iso,other.iso)*0.02) &&
+               abs(seconds-other.seconds) <= max(0.000001, min(seconds,other.seconds)*0.02) &&
+               abs(focus-rf) <= 0.02 && abs(other.focus-rf) <= 0.02 &&
+               abs(iso-ri) <= max(1,ri*0.02) && abs(other.iso-ri) <= max(1,ri*0.02) &&
+               abs(seconds-rs) <= max(0.000001,rs*0.02) && abs(other.seconds-rs) <= max(0.000001,rs*0.02)
+    }
+}
+
 #if os(iOS)
 import SwiftUI
 import UIKit
@@ -129,8 +197,9 @@ private struct LabStore {
         let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary)
         return (evidence, cg.map { UIImage(cgImage: $0) })
     }
-    func latest() throws -> (CaptureEvidence, UIImage?)? {
+    private func candidates() throws -> [(CaptureEvidence, URL)] {
         let dirs = try records()
+        guard dirs.count <= LabPolicy.maxRecords else { throw LabError.capacity }
         let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .iso8601
         let candidates = try dirs.map { dir -> (CaptureEvidence, URL) in
             let metadata = dir.appendingPathComponent("evidence.json")
@@ -141,20 +210,102 @@ private struct LabStore {
             guard e.schemaVersion == 1, e.captureID.uuidString == dir.lastPathComponent else { throw LabError.invalid }
             return (e, dir)
         }
-        guard let (e, dir) = candidates.max(by: { $0.0.capturedAt < $1.0.capturedAt }) else { return nil }
+        return candidates.sorted {
+            if $0.0.capturedAt == $1.0.capturedAt { return $0.0.captureID.uuidString < $1.0.captureID.uuidString }
+            return $0.0.capturedAt < $1.0.capturedAt
+        }
+    }
+    private func verifiedJPEG(_ e: CaptureEvidence, _ dir: URL) throws -> Data {
         let url = dir.appendingPathComponent("original.jpg")
         let v = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
         guard v.isRegularFile == true, v.isSymbolicLink != true, let size = v.fileSize,
               size == e.bytes, size > 0, size <= LabPolicy.maxBytes else { throw LabError.invalid }
         let bytes = try Data(contentsOf: url)
-        guard bytes.count == size,
-              SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == e.sha256,
-              let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { throw LabError.invalid }
+        guard bytes.count == size, bytes.prefix(2) == Data([255,216]), bytes.suffix(2) == Data([255,217]),
+              SHA256.hash(data: bytes).map({ String(format: "%02x", $0) }).joined() == e.sha256 else { throw LabError.invalid }
+        return bytes
+    }
+    func latest() throws -> (CaptureEvidence, UIImage?)? {
+        guard let (e, dir) = try candidates().last else { return nil }
+        let bytes = try verifiedJPEG(e, dir)
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil) else { throw LabError.invalid }
         let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 800] as CFDictionary)
         return (e, cg.map { UIImage(cgImage: $0) })
     }
+    private func gray(_ e: CaptureEvidence, _ dir: URL) throws -> LabGray {
+        let bytes = try verifiedJPEG(e, dir)
+        guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+              CGImageSourceGetCount(source) == 1,
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
+              let w = (props[kCGImagePropertyPixelWidth as String] as? NSNumber)?.intValue,
+              let h = (props[kCGImagePropertyPixelHeight as String] as? NSNumber)?.intValue,
+              w == e.pixelWidth, h == e.pixelHeight, (8...12000).contains(w), (8...12000).contains(h),
+              w*h <= 64_000_000,
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: LabGray.maxSide
+              ] as CFDictionary),
+              (8...LabGray.maxSide).contains(cg.width), (8...LabGray.maxSide).contains(cg.height)
+        else { throw LabError.invalid }
+        var pixels = [UInt8](repeating: 0, count: cg.width*cg.height)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(data: buffer.baseAddress, width: cg.width, height: cg.height,
+                                      bitsPerComponent: 8, bytesPerRow: cg.width,
+                                      space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+            else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: CGFloat(cg.width), height: CGFloat(cg.height)))
+            return true
+        }
+        guard drawn, let result = LabGray(width: cg.width, height: cg.height, pixels: pixels) else { throw LabError.invalid }
+        return result
+    }
+    func experiment() throws -> LabExperiment {
+        let all = try candidates()
+        guard let (e, dir) = all.last else { throw LabError.missing }
+        let g = try gray(e, dir)
+        var pair: LabGrayComparison? = nil
+        var otherHash: String? = nil
+        var reason = "Two distinct, matched records are required for a paired diagnostic."
+        if all.count >= 2 {
+            let (p, pd) = all[all.count-2]
+            // Reported settings are screening checks, not calibration. Both must be manually set.
+            func settings(_ item: CaptureEvidence) -> LabPairSettings {
+                LabPairSettings(lens: item.lensType, width: item.pixelWidth, height: item.pixelHeight,
+                                requestedFocus: item.requestedFocus, requestedISO: item.requestedISO,
+                                requestedSeconds: item.requestedExposureSeconds, focus: item.reportedLensPosition,
+                                iso: item.reportedISO, seconds: item.reportedExposureSeconds, time: item.capturedAt)
+            }
+            let sameSettings = settings(e).matches(settings(p)) &&
+                p.focusMode == e.focusMode && p.exposureMode == e.exposureMode
+            if p.sha256 != e.sha256 && sameSettings {
+                let previous = try gray(p, pd)
+                otherHash = p.sha256
+                pair = previous.compare(g)
+                reason = pair == nil ? "Pair rejected: ambiguous registration, incompatible shape or search-bound result." : "Pair diagnostic available. No independent ground truth."
+            } else { reason = "Pair rejected: duplicate, different lens/settings/dimensions, missing manual settings or time gap." }
+        }
+        return LabExperiment(gray: g, hash: e.sha256, otherHash: otherHash, pair: pair, reason: reason)
+    }
     func clear() throws {
         if FileManager.default.fileExists(atPath: root.path) { try FileManager.default.removeItem(at: root) }
+    }
+}
+
+private struct LabExperiment {
+    let gray: LabGray
+    let hash: String
+    let otherHash: String?
+    let pair: LabGrayComparison?
+    let reason: String
+    var image: UIImage? {
+        guard let provider = CGDataProvider(data: Data(gray.pixels) as CFData),
+              let cg = CGImage(width: gray.width, height: gray.height, bitsPerComponent: 8, bitsPerPixel: 8,
+                               bytesPerRow: gray.width, space: CGColorSpaceCreateDeviceGray(),
+                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { return nil }
+        return UIImage(cgImage: cg)
     }
 }
 
@@ -184,6 +335,38 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
     @Published private(set) var count = 0
     @Published private(set) var evidence: CaptureEvidence?
     @Published private(set) var thumbnail: UIImage?
+    @Published private(set) var experiment: LabExperiment?
+    @Published private(set) var experimentBusy = false
+    @Published private(set) var experimentStatus = ""
+    private var experimentToken: UUID?
+    func invalidateExperiment() {
+        // Discard publication immediately; keep the worker busy until it actually returns.
+        experimentToken = nil; experiment = nil; experimentStatus = ""
+    }
+    func runExperiment() {
+        guard !active, !starting, !busy, !experimentBusy, count > 0,
+              UIApplication.shared.applicationState == .active,
+              ProcessInfo.processInfo.thermalState != .serious, ProcessInfo.processInfo.thermalState != .critical else { return }
+        invalidateExperiment()
+        let token = UUID()
+        experimentToken = token; experimentBusy = true
+        let localStore = store
+        queue.async { [weak self] in
+            let result = autoreleasepool { Result { try localStore.experiment() } }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.experimentBusy = false
+                guard self.experimentToken == token else { return }
+                self.experimentToken = nil
+                guard !self.active, !self.starting, UIApplication.shared.applicationState == .active,
+                      ProcessInfo.processInfo.thermalState != .serious, ProcessInfo.processInfo.thermalState != .critical else { return }
+                switch result {
+                case .success(let report): self.experiment = report; self.experimentStatus = "Local diagnostic completed."
+                case .failure: self.experimentStatus = "Diagnostic rejected: local integrity, metadata or decode check failed."
+                }
+            }
+        }
+    }
     override init() {
         super.init()
         for name in [AVCaptureSession.wasInterruptedNotification, AVCaptureSession.runtimeErrorNotification] {
@@ -192,7 +375,7 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
             })
         }
         observers.append(NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical { self?.stop("Stopped due to device temperature.") }
+            if ProcessInfo.processInfo.thermalState == .serious || ProcessInfo.processInfo.thermalState == .critical { self?.invalidateExperiment(); self?.stop("Stopped due to device temperature.") }
         })
         refresh()
     }
@@ -206,7 +389,8 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
         }
     }
     func refresh() {
-        guard !active && !starting else { return }
+        guard !active && !starting && !experimentBusy else { return }
+        invalidateExperiment()
         lenses = AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera], mediaType: .video, position: .back).devices.filter { !$0.isVirtualDevice && $0.position == .back }
         do {
             count = try store.records().count
@@ -217,6 +401,8 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
         } catch { evidence = nil; thumbnail = nil; status = "Local record inventory or integrity check failed." }
     }
     func start(id: String, acknowledged: Bool) {
+        guard !experimentBusy else { return }
+        invalidateExperiment()
         guard acknowledged, UIApplication.shared.applicationState == .active, !active, !starting,
               let selected = lenses.first(where: { $0.uniqueID == id }), !selected.isVirtualDevice,
               ProcessInfo.processInfo.thermalState != .serious, ProcessInfo.processInfo.thermalState != .critical else { status = "Start blocked by consent, device or session state."; return }
@@ -391,7 +577,8 @@ private final class CameraLab: NSObject, ObservableObject, AVCapturePhotoCapture
         }
     }
     func clearRecords() {
-        guard !active && !starting && !busy else { return }
+        guard !active && !starting && !busy && !experimentBusy else { return }
+        invalidateExperiment()
         do { try store.clear(); evidence = nil; thumbnail = nil; count = 0; status = "Local test records deleted." }
         catch { status = "Deletion failed." }
     }
@@ -495,6 +682,8 @@ private struct CameraLabView: View {
     @State private var exposure = ""
     @State private var manual = false
     @State private var deleting = false
+    @State private var sameScene = false
+    @State private var showEditor = false
     @FocusState private var editing: Bool
 
     /// Simulator-only CI hook for layout screenshots; compiled out of device builds and never starts a session.
@@ -517,15 +706,16 @@ private struct CameraLabView: View {
             }
             .navigationTitle("MA Camera Lab")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { editing = false } }
-            }
+
         }
         .tint(c.accent)
+        .sheet(isPresented: $showEditor) { manualEditor(c) }
+        .onChange(of: cameraMode) { running in if !running { showEditor = false; editing = false; manual = false } }
         .onChange(of: scene) { phase in
+            if phase != .active { sameScene = false; showEditor = false; editing = false; lab.invalidateExperiment() }
             if phase == .background || (phase == .inactive && (lab.active || lab.starting)) { agreed = false; lab.stop("App left foreground. Restart explicitly.") }
         }
-        .onDisappear { agreed = false; lab.stop() }
+        .onDisappear { agreed = false; sameScene = false; showEditor = false; lab.invalidateExperiment(); lab.stop() }
         .confirmationDialog("Delete all local test records?", isPresented: $deleting, titleVisibility: .visible) {
             Button("Delete originals and metadata", role: .destructive) { lab.clearRecords() }
             Button("Cancel", role: .cancel) {}
@@ -564,14 +754,15 @@ private struct CameraLabView: View {
                         }
                         .pickerStyle(.segmented).disabled(lab.active || lab.starting)
                     }
-                    Button { lab.start(id: lens, acknowledged: agreed) } label: {
+                    Button { sameScene = false; focus = ""; iso = ""; exposure = ""; lab.start(id: lens, acknowledged: agreed) } label: {
                         Label("Start selected camera", systemImage: "video.fill").font(.headline).frame(maxWidth: .infinity, minHeight: 50)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(!agreed || lens.isEmpty || lab.active || lab.starting || scene != .active)
+                    .disabled(!agreed || lens.isEmpty || lab.active || lab.starting || lab.experimentBusy || scene != .active)
                 }
                 Text(lab.status).font(.footnote).foregroundColor(c.text).accessibilityLabel("Camera status: " + lab.status)
                 records(c)
+                experimentCard(c)
             }
             .padding(16)
         }
@@ -609,7 +800,39 @@ private struct CameraLabView: View {
             Button(role: .destructive) { deleting = true } label: {
                 Label("Delete all local test records", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 44)
             }
-            .buttonStyle(.bordered).disabled(lab.active || lab.starting || lab.busy || lab.count == 0)
+            .buttonStyle(.bordered).disabled(lab.active || lab.starting || lab.busy || lab.experimentBusy || lab.count == 0)
+        }
+    }
+
+    // B18.1 offline diagnostic. No camera access, no export or persisted derived images.
+    @ViewBuilder private func experimentCard(_ c: LabColors) -> some View {
+        LabCard(c: c) {
+            Text("Real JPEG diagnostic · Bundle 18.1").font(.headline).foregroundColor(c.text)
+            Text("Personal indoor research only. Hash-checked original JPEGs; maximum 128 pixels per side. Derived grayscale display, not optical or scientific validation. No export or saved derived image.").font(.footnote).foregroundColor(c.secondary)
+            Toggle("I used the same stationary indoor target for the latest records.", isOn: $sameScene)
+                .onChange(of: sameScene) { if !$0 { lab.invalidateExperiment() } }
+            Button("Run local JPEG diagnostic") { lab.runExperiment() }
+                .buttonStyle(.bordered)
+                .frame(minHeight: 44)
+                .disabled(!sameScene || scene != .active || lab.active || lab.starting || lab.busy || lab.experimentBusy || lab.count == 0)
+            if lab.experimentBusy { ProgressView("Checking local originals") }
+            if !lab.experimentStatus.isEmpty { Text(lab.experimentStatus).font(.footnote) }
+            if let report = lab.experiment {
+                if let image = report.image {
+                    Image(uiImage: image).resizable().interpolation(.none).scaledToFit().frame(maxHeight: 220)
+                        .accessibilityLabel("Derived bounded grayscale JPEG preview, not an original")
+                }
+                Text("Derived preview: \(report.gray.width) × \(report.gray.height)")
+                Text(String(format: "Mean normalized gray %.4f · endpoint fraction %.4f", report.gray.mean, report.gray.endpointFraction))
+                Text("Latest SHA-256 " + report.hash).font(.caption.monospaced())
+                if let hash = report.otherHash { Text("Previous SHA-256 " + hash).font(.caption.monospaced()) }
+                Text(report.reason).font(.footnote)
+                if let pair = report.pair {
+                    Text("Integer shift: \(pair.dx), \(pair.dy) preview pixels")
+                    Text(String(format: "Unaligned RMSE %.5f · aligned RMSE %.5f", pair.baseline, pair.aligned))
+                    Text("Same-support disagreement between two decoded JPEG previews. Lower disagreement is not proof of accuracy, denoising or optical resolution.").font(.footnote)
+                }
+            }
         }
     }
 
@@ -638,7 +861,6 @@ private struct CameraLabView: View {
             captureBar(c)
         }
         .padding(.horizontal, 16).padding(.bottom, 8)
-        .ignoresSafeArea(.keyboard)
     }
 
     private var showManual: Bool { (manual && (lab.focusSupported || lab.exposureSupported)) || preview.manual }
@@ -665,31 +887,63 @@ private struct CameraLabView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
 
-    /// Manual values sit above the preview so the keyboard (which overlays the bottom) never hides the field being typed.
+    /// The camera workspace has no keyboard. Precise input uses a separate safe-area-aware sheet.
     @ViewBuilder private func manualPanel(_ c: LabColors) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if lab.focusSupported || preview.manual {
-                HStack(spacing: 8) {
-                    TextField("Focus 0–1 (not distance)", text: $focus).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
-                    Button("Apply") { editing = false; if let n = Double(focus) { lab.focus(n) } }
-                        .buttonStyle(.bordered).frame(minHeight: 44).disabled(lab.busy || Double(focus) == nil)
-                        .accessibilityLabel("Apply focus")
-                }
+                Text("Entered focus (0–1): " + (focus.isEmpty ? "Not set" : focus))
+                    .font(.footnote).foregroundColor(c.text)
             }
             if lab.exposureSupported || preview.manual {
-                HStack(spacing: 8) {
-                    TextField("ISO", text: $iso).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
-                    TextField("Seconds", text: $exposure).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
-                    Button("Apply") { editing = false; if let i = Double(iso), let s = Double(exposure) { lab.exposure(iso: i, seconds: s) } }
-                        .buttonStyle(.bordered).frame(minHeight: 44).disabled(lab.busy || Double(iso) == nil || Double(exposure) == nil)
-                        .accessibilityLabel("Apply exposure and ISO")
-                }
+                Text("Entered ISO: " + (iso.isEmpty ? "Not set" : iso) + " · Exposure (s): " + (exposure.isEmpty ? "Not set" : exposure))
+                    .font(.footnote).foregroundColor(c.text)
             }
+            Button("Edit manual values") { showEditor = true }
+                .buttonStyle(.bordered).frame(minHeight: 44).disabled(lab.busy)
             Text("Switch lens: stop, select another lens, restart.").font(.caption).foregroundColor(c.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.surface))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(c.hairline, lineWidth: 1))
+    }
+
+    @ViewBuilder private func manualEditor(_ c: LabColors) -> some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    LabSafety(c: c, compact: true)
+                    Text("Capture is unavailable in this editor. Return to the live preview to capture.").font(.footnote)
+                    if lab.focusSupported || preview.manual {
+                        Text("Focus position (0–1, not distance)").font(.subheadline)
+                        TextField("Focus", text: $focus).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                            .accessibilityLabel("Focus position zero to one")
+                        Button("Apply focus") { editing = false; if let n = Double(focus) { lab.focus(n) } }
+                            .buttonStyle(.bordered).frame(minHeight: 44).disabled(!lab.active || lab.busy || Double(focus) == nil)
+                    }
+                    if lab.exposureSupported || preview.manual {
+                        Text("ISO").font(.subheadline)
+                        TextField("ISO", text: $iso).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                        Text("Exposure (seconds)").font(.subheadline)
+                        TextField("Seconds", text: $exposure).keyboardType(.decimalPad).textFieldStyle(.roundedBorder).focused($editing)
+                            .accessibilityLabel("Exposure in seconds")
+                        Button("Apply exposure and ISO") { editing = false; if let i = Double(iso), let e = Double(exposure) { lab.exposure(iso: i, seconds: e) } }
+                            .buttonStyle(.bordered).frame(minHeight: 44).disabled(!lab.active || lab.busy || Double(iso) == nil || Double(exposure) == nil)
+                    }
+                    Text(lab.status).font(.footnote)
+                    Button("Stop camera") { editing = false; showEditor = false; agreed = false; manual = false; lab.stop() }
+                        .buttonStyle(.bordered).frame(minHeight: 44)
+                }
+                .padding(16)
+            }
+            .navigationTitle("Manual camera settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { editing = false; showEditor = false } }
+                ToolbarItemGroup(placement: .keyboard) { Spacer(); Button("Done") { editing = false } }
+            }
+        }
+        .tint(c.accent)
     }
 }
 
