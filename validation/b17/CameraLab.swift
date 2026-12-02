@@ -88,8 +88,10 @@ struct LabGray {
         let ys = Array(Swift.stride(from: r, to: height-r, by: stride))
         let n = xs.count*ys.count
         let candidateCount = (2*r+1)*(2*r+1)
-        guard n > 0, n*(candidateCount+8) <= 10_000_000 else { report.reason = "Search work cap exceeded."; return report }
-        report.samples = n; report.evaluations = n*candidateCount
+        guard n > 0, n*(candidateCount+9) <= 10_000_000 else { report.reason = "Search work cap exceeded."; return report }
+        report.samples = n; report.evaluations = n*(candidateCount+1)
+        report.referenceSD = standardDeviation; report.movingSD = moving.standardDeviation
+        report.referenceEdge = meanEdgeDifference; report.movingEdge = moving.meanEdgeDifference
         // Every candidate and the baseline use identical reference sample locations.
         func mse(_ dx: Int, _ dy: Int) -> Double {
             var sum: Int64 = 0
@@ -177,6 +179,10 @@ struct LabRegistration {
     var samples = 0
     var evaluations = 0
     var elapsed = 0.0
+    var referenceSD = 0.0
+    var movingSD = 0.0
+    var referenceEdge = 0.0
+    var movingEdge = 0.0
     var top: [LabShiftScore] = []
     var gap: Double?
     var baseline: Double?
@@ -393,7 +399,12 @@ private struct LabStore {
                     reports.append(ref.diagnose(mov, level: level))
                 }
                 reason = "Matched pair screened. Review each scale independently; no independent ground truth."
-            } else { reason = "Pair rejected: duplicate, different lens/settings/dimensions, missing manual settings or time gap." }
+            } else if p.sha256 == e.sha256 { reason = "Pair rejected: identical original hashes." }
+            else if p.lensType != e.lensType { reason = "Pair rejected: different physical lenses." }
+            else if p.pixelWidth != e.pixelWidth || p.pixelHeight != e.pixelHeight { reason = "Pair rejected: different original dimensions." }
+            else if p.requestedFocus == nil || e.requestedFocus == nil || p.requestedISO == nil || e.requestedISO == nil || p.requestedExposureSeconds == nil || e.requestedExposureSeconds == nil { reason = "Pair rejected: missing manual settings." }
+            else if e.capturedAt.timeIntervalSince(p.capturedAt) <= 0 || e.capturedAt.timeIntervalSince(p.capturedAt) > 120 { reason = "Pair rejected: capture interval outside (0, 120] seconds." }
+            else { reason = "Pair rejected: requested/reported settings, modes or provisional tolerance mismatch." }
         }
         return LabExperiment(gray: g, hash: e.sha256, otherHash: otherHash, reports: reports, reason: reason)
     }
@@ -954,8 +965,11 @@ private struct CameraLabView: View {
         Text(scale.reason).font(.footnote)
         if let base = scale.baseline, let gap = scale.gap {
             Text(String(format: "Baseline RMSE %.6f · runner-up MSE gap %.8f", base, gap))
-            ForEach(Array(scale.top.enumerated()), id: \.offset) { entry in
-                Text(String(format: "Candidate %d: (%d, %d), MSE %.8f", entry.offset+1, entry.element.dx, entry.element.dy, entry.element.mse))
+            Text(String(format: "Gray SD reference %.5f / moving %.5f · mean edge difference %.5f / %.5f", scale.referenceSD, scale.movingSD, scale.referenceEdge, scale.movingEdge))
+                .font(.caption)
+            ForEach(scale.top.indices, id: \.self) { index in
+                let entry = scale.top[index]
+                Text(String(format: "Candidate %d: (%d, %d), MSE %.8f", index+1, entry.dx, entry.dy, entry.mse))
                     .font(.caption.monospaced())
             }
             Text("Candidate scores are exploratory, including rejected candidates.").font(.caption)
