@@ -174,6 +174,7 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
                 val o = outcome
                 val image = o?.analysis
                 if (image == null) LaunchedEffect(Unit) { stage = Stage.RESULT }
+                else if (tool == AnalysisTool.COUNT) CountScreen(accent, image, o.geometry, calibrations, onBack = { stage = Stage.RESULT })
                 else AnalysisScreen(tool, accent, image, o.geometry, calibrations, onBack = { stage = Stage.RESULT })
             }
         }
