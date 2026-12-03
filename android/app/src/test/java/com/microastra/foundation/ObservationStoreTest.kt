@@ -52,7 +52,4 @@ class ObservationStoreTest {
             assertEquals(2,store.list().size)
         } finally { root.deleteRecursively() }
     }
-    @Test fun gateRequiresEveryCondition() {
-        for (bits in 0..15) assertEquals(bits==15,CaptureGate.canOpen(bits and 1!=0,bits and 2!=0,bits and 4!=0,bits and 8!=0))
-    }
 }

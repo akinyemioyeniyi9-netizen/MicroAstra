@@ -74,10 +74,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val store=ObservationStore(File(filesDir,"observations"))
         // Debug-only hook so CI can capture each screen for visual evidence; ignored in release builds.
-        val previewRoute=if(BuildConfig.DEBUG) intent?.getStringExtra("microastra.previewRoute") else null
+        val requestedRoute=if(BuildConfig.DEBUG) intent?.getStringExtra("microastra.previewRoute") else null
         val previewSkipLaunch=BuildConfig.DEBUG&&intent?.getBooleanExtra("microastra.skipLaunch",false)==true
         // Debug-only: render the camera layout with a labelled placeholder; never opens a camera.
-        CameraLayoutPreview.enabled=BuildConfig.DEBUG&&intent?.getBooleanExtra("microastra.cameraLayoutPreview",false)==true
+        PreviewHooks.cameraLayout=BuildConfig.DEBUG&&intent?.getBooleanExtra("microastra.cameraLayoutPreview",false)==true
+        // Debug-only flow stages for screenshots: Sun check (Telescope), camera layout and a synthetic engine result.
+        PreviewHooks.stage=requestedRoute?.takeIf{it in setOf("SunSafety","Camera","Result")}
+        val previewRoute=when(requestedRoute){"SunSafety"->"Telescope";"Camera","Result"->"Microscope";else->requestedRoute}
         setContent {
             MicroAstraTheme{
                 val reduce=LocalReduceMotion.current
@@ -112,11 +115,11 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
                 (fadeOut(tween(ms/2))+scaleOut(tween(ms,easing=FastOutSlowInEasing),targetScale=if(forward)1.06f else 0.92f))
         },label="route"){current->
             if(current==HOME) HomeScreen{route=it}
-            else ScreenScaffold(current,instrument=current=="Microscope"||current=="Telescope",onBack={route=HOME}){
+            else if(current=="Microscope"||current=="Telescope") InstrumentFlow(Instrument.valueOf(current),store,foreground,onExit={route=HOME},openLaboratory={route="Laboratory"})
+            else ScreenScaffold(current,onBack={route=HOME}){
                 when(current){
                     "Laboratory"->Gallery(store)
-                    "Settings"->SettingsContent()
-                    else->InstrumentStudio(Instrument.valueOf(current),store,foreground)
+                    else->SettingsContent()
                 }
             }
         }
@@ -151,11 +154,11 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
             }
             // Side by side normally; stacked at large font scales so nothing truncates.
             if(LocalDensity.current.fontScale>=1.3f){
-                InstrumentCard(Instrument.Microscope,"Microscope","Close-up viewer",Modifier.fillMaxWidth()){open("Microscope")}
-                InstrumentCard(Instrument.Telescope,"Telescope","Distant viewer",Modifier.fillMaxWidth()){open("Telescope")}
+                InstrumentCard(Instrument.Microscope,"Microscope","Close-up, phone camera only",Modifier.fillMaxWidth()){open("Microscope")}
+                InstrumentCard(Instrument.Telescope,"Telescope","Distant subjects, night sky",Modifier.fillMaxWidth()){open("Telescope")}
             }else Row(horizontalArrangement=Arrangement.spacedBy(12.dp),modifier=Modifier.fillMaxWidth()){
-                InstrumentCard(Instrument.Microscope,"Microscope","Close-up viewer",Modifier.weight(1f)){open("Microscope")}
-                InstrumentCard(Instrument.Telescope,"Telescope","Distant viewer",Modifier.weight(1f)){open("Telescope")}
+                InstrumentCard(Instrument.Microscope,"Microscope","Close-up, phone camera only",Modifier.weight(1f)){open("Microscope")}
+                InstrumentCard(Instrument.Telescope,"Telescope","Distant subjects, night sky",Modifier.weight(1f)){open("Telescope")}
             }
             val interaction=remember{MutableInteractionSource()}
             GlassPanel(Modifier.fillMaxWidth().pressScale(interaction),corner=18.dp){
@@ -164,7 +167,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
                     Box(Modifier.size(36.dp).clip(CircleShape).background(colors.cosmic.copy(alpha=.12f)),contentAlignment=Alignment.Center){GlyphIcon(Glyph.GRID,colors.cosmic,size=16.dp)}
                     Column(Modifier.weight(1f)){
                         Text("Laboratory",style=MaterialTheme.typography.titleMedium,color=colors.text)
-                        Text("Your saved originals, on this device",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+                        Text("Your saved results, on this device",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
                     }
                     GlyphIcon(Glyph.RIGHT,colors.secondaryText,size=14.dp)
                 }
@@ -188,15 +191,16 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
             }
             Spacer(Modifier.weight(1f,fill=false))
             Text(title,style=MaterialTheme.typography.titleLarge,color=colors.text)
-            Row(verticalAlignment=Alignment.CenterVertically){
-                Text(subtitle,style=MaterialTheme.typography.bodyMedium,color=colors.secondaryText,modifier=Modifier.weight(1f))
-                GlyphIcon(Glyph.ARROW_OUT,accent,size=14.dp)
+            Text(subtitle,style=MaterialTheme.typography.bodyMedium,color=colors.secondaryText)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                GlyphIcon(Glyph.CAMERA,accent,size=14.dp)
+                Text("Open camera",style=MaterialTheme.typography.labelLarge.copy(fontWeight=FontWeight.SemiBold),color=accent)
             }
         }
     }
 }
 /** Compact top bar (back, title, mark or status) over a scrolling body; instrument bodies scroll themselves. */
-@Composable private fun ScreenScaffold(title:String,instrument:Boolean,onBack:()->Unit,content:@Composable ColumnScope.()->Unit){
+@Composable private fun ScreenScaffold(title:String,onBack:()->Unit,content:@Composable ColumnScope.()->Unit){
     val colors=LocalBrandColors.current
     Column(Modifier.fillMaxSize().safeDrawingPadding()){
         Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=4.dp),verticalAlignment=Alignment.CenterVertically){
@@ -205,14 +209,10 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
             }
             Text(title,style=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.SemiBold),color=colors.text,textAlign=TextAlign.Center,modifier=Modifier.weight(1f).semantics{heading()})
             Box(Modifier.widthIn(min=48.dp),contentAlignment=Alignment.CenterEnd){
-                if(instrument){
-                    if(BuildConfig.CAPTURE_VALIDATION_ENABLED)StatusChip("Camera ready",if(title=="Microscope")ChipTone.MICRO else ChipTone.COSMIC)
-                    else StatusChip("Restricted",ChipTone.RESTRICTED,Glyph.LOCK)
-                } else Canvas(Modifier.width(44.dp).height(28.dp)){drawFocalEye(colors)}
+                Canvas(Modifier.width(44.dp).height(28.dp)){drawFocalEye(colors)}
             }
         }
-        // Instrument screens own their scrolling: they stop scrolling while a camera runs (CaptureLayout).
-        Column(Modifier.fillMaxSize().then(if(instrument)Modifier else Modifier.verticalScroll(rememberScrollState()).padding(bottom=24.dp)).padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom=24.dp).padding(horizontal=16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
             content()
         }
     }
@@ -238,25 +238,28 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     val colors=LocalBrandColors.current
     SettingsGroup("Privacy"){
         SettingsRow(Glyph.LOCK,"Stays on this device","No account, upload or analytics.")
-        SettingsRow(Glyph.CAMERA,"Camera",if(BuildConfig.CAPTURE_VALIDATION_ENABLED)"Capture validation enabled for authorised testing." else "Restricted pending device and governance validation."){
-            if(BuildConfig.CAPTURE_VALIDATION_ENABLED)StatusChip("Enabled",ChipTone.MICRO) else StatusChip("Restricted",ChipTone.RESTRICTED,Glyph.LOCK)
+        SettingsRow(Glyph.CAMERA,"Camera",if(BuildConfig.CAPTURE_VALIDATION_ENABLED)"On in this development build for testing. Release builds keep it off." else "Off in this build. Release builds keep the camera off."){
+            if(BuildConfig.CAPTURE_VALIDATION_ENABLED)StatusChip("On",ChipTone.MICRO) else StatusChip("Off",ChipTone.RESTRICTED,Glyph.LOCK)
         }
     }
     SettingsGroup("Processing"){
         SettingsRow(Glyph.CHIP,"Engine interface","Shared C++ engine on this device."){
             Text(EngineBridge.version()?.let{"v$it"}?:"unavailable",fontFamily=FontFamily.Monospace,fontSize=13.sp,color=colors.secondaryText)
         }
+        SettingsRow(Glyph.LAYERS,"Stacking","Up to ${EngineBridge.MAX_FRAMES} frames aligned (translation only) and averaged on a grey working copy."){StatusChip("On",ChipTone.MICRO)}
         SettingsRow(Glyph.CHIP,"RAW, GPU and scientific processing","Not enabled."){StatusChip("Off",ChipTone.RESTRICTED)}
         SettingsRow(Glyph.SPARK,"Scientific AI","Unavailable. No model or runtime approved; recognition and AI confidence are not validated. No AI-generated observations."){StatusChip("Off",ChipTone.RESTRICTED)}
     }
     DetailCard("Capture planning",Glyph.GEAR,"Read-only lens, focus and exposure inventory"){AdvancedControlsView()}
+    DetailCard("Microscopy research planning",Glyph.GRID,"Notes and evidence checklist · analysis restricted"){AdvancedMicroscopyPanel(null,false)}
+    DetailCard("Astronomy research planner",Glyph.STAR,"Offline planning · no sky map",accent=colors.cosmic){AstronomyPlanningPanel()}
     SettingsGroup("Accessibility"){
         SettingsRow(Glyph.TEXT_SIZE,"Appearance and text","Follows your system appearance, text size and screen reader.")
         SettingsRow(Glyph.MOTION,"Motion","Follows the system Remove animations setting.")
     }
     Text("Visual effects are decorative brand graphics. They are not observations, reference images or scientific results.",color=colors.secondaryText,style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(horizontal=4.dp))
 }
-/** Laboratory: a grid of saved originals; selecting one opens a focused detail view. */
+/** Laboratory (mock-up 08): saved results on this device, filtered by instrument; selecting one opens its detail. */
 @Composable private fun Gallery(store:ObservationStore){
     val colors=LocalBrandColors.current
     var items by remember{mutableStateOf(emptyList<Observation>())}
@@ -265,7 +268,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     var selected by remember{mutableStateOf<Observation?>(null)}
     var filter by remember{mutableStateOf(LaboratoryFilter.ALL)}
     val scope=rememberCoroutineScope()
-    // Listing and JPEG decoding run on the IO dispatcher; only the results touch Compose state.
+    // Listing and image decoding run on the IO dispatcher; only the results touch Compose state.
     fun refresh(){
         selected=null
         scope.launch{
@@ -282,48 +285,53 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     val visible=LaboratoryRecord.history(items,filter)
     Row(verticalAlignment=Alignment.CenterVertically){
         Column(Modifier.weight(1f)){
-            Text("${visible.size} ${if(visible.size==1)"original" else "originals"}",style=MaterialTheme.typography.headlineSmall.copy(fontWeight=FontWeight.SemiBold),color=colors.text)
-            Text("Stored on this device · provenance unverified",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+            Text("Saved results",style=MaterialTheme.typography.headlineSmall.copy(fontWeight=FontWeight.SemiBold),color=colors.text,modifier=Modifier.semantics{heading()})
+            Text("Stored on this device · originals kept with each result",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
         }
-        RoundIconButton(Glyph.REFRESH,"Refresh history"){refresh()}
+        RoundIconButton(Glyph.REFRESH,"Refresh"){refresh()}
     }
     InstrumentSegments(LaboratoryFilter.entries.map{it to when(it){LaboratoryFilter.ALL->"All";LaboratoryFilter.MICROSCOPE->"Microscope";LaboratoryFilter.TELESCOPE->"Telescope"}},filter,colors.micro){filter=it;selected=null}
     if(error.isNotEmpty())Text(error,style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
     if(visible.isEmpty()){
         Column(Modifier.fillMaxWidth().padding(vertical=40.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)){
             Canvas(Modifier.width(120.dp).height(68.dp)){drawFocalEye(colors)}
-            Text("No observations in this filter",style=MaterialTheme.typography.titleMedium,color=colors.text)
-            Text("Originals you capture in the Microscope or Telescope appear here.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText,textAlign=TextAlign.Center)
+            Text("No saved results yet",style=MaterialTheme.typography.titleMedium,color=colors.text)
+            Text("Results you save from the Microscope or Telescope appear here with their originals.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText,textAlign=TextAlign.Center)
         }
     }else{
-        visible.chunked(2).forEach{row->
-            Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+        val columns=if(LocalDensity.current.fontScale>=1.5f)2 else 3
+        visible.chunked(columns).forEach{row->
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 row.forEach{item->LabTile(item,thumbs[item.id],Modifier.weight(1f)){selected=item}}
-                if(row.size==1)Spacer(Modifier.weight(1f))
+                repeat(columns-row.size){Spacer(Modifier.weight(1f))}
             }
         }
     }
-    DetailCard("Restricted laboratory features",Glyph.LOCK,"Notebook, annotation, comparison, measurements, export"){
-        Text("Persistent notebook, spatial annotation, original-versus-processed comparison, measurement records, scientific reports, export and licensed reference downloads are restricted. No upload or telemetry introduced.")
+    GlassPanel(Modifier.fillMaxWidth(),corner=18.dp){
+        Row(Modifier.padding(14.dp).semantics(mergeDescendants=true){},verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(colors.micro.copy(alpha=.14f)),contentAlignment=Alignment.Center){GlyphIcon(Glyph.SHIELD,colors.micro,size=18.dp)}
+            Column{
+                Text("Private by default",style=MaterialTheme.typography.titleSmall.copy(fontWeight=FontWeight.SemiBold),color=colors.text)
+                Text("No upload, no account, no analytics",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+            }
+        }
     }
 }
 @Composable private fun LabTile(item:Observation,thumb:android.graphics.Bitmap?,modifier:Modifier,onClick:()->Unit){
     val colors=LocalBrandColors.current
     val accent=if(item.instrument==Instrument.Microscope)colors.micro else colors.cosmic
     val interaction=remember{MutableInteractionSource()}
-    val shape=RoundedCornerShape(16.dp)
-    Column(modifier.pressScale(interaction).clip(shape).background(if(colors.dark)colors.elevated else colors.surface).border(1.dp,colors.hairline,shape)
+    val shape=RoundedCornerShape(14.dp)
+    val kind=if(item.result!=null)"stacked result" else if(item.originals.size>1)"${item.originals.size} originals" else "original"
+    Box(modifier.aspectRatio(1f).pressScale(interaction).clip(shape).background(Color.Black).border(1.dp,colors.hairline,shape)
         .clickable(interactionSource=interaction,indication=ripple(),role=Role.Button,onClick=onClick)
-        .semantics(mergeDescendants=true){contentDescription="${item.instrument.name} original, ${InstrumentFormat.date(item.createdMillis)}"}){
-        Box(Modifier.fillMaxWidth().height(128.dp).background(Color.Black),contentAlignment=Alignment.Center){
-            if(thumb!=null)Image(thumb.asImageBitmap(),contentDescription=null,contentScale=ContentScale.Crop,modifier=Modifier.fillMaxSize())
-            else GlyphIcon(Glyph.GRID,Color.White.copy(alpha=.6f),size=22.dp)
+        .semantics(mergeDescendants=true){contentDescription="${item.instrument.name} $kind, ${InstrumentFormat.date(item.createdMillis)}"}){
+        if(thumb!=null)Image(thumb.asImageBitmap(),contentDescription=null,contentScale=ContentScale.Crop,modifier=Modifier.fillMaxSize())
+        else Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center){GlyphIcon(if(item.instrument==Instrument.Microscope)Glyph.CELL else Glyph.STAR,accent,size=28.dp)}
+        Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha=.6f)).padding(horizontal=8.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
+            Text(if(item.instrument==Instrument.Microscope)"Micro" else "Tele",fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=Color.White,modifier=Modifier.weight(1f))
+            if(item.result!=null)GlyphIcon(Glyph.LAYERS,Color.White,size=12.dp)
         }
-        Row(Modifier.padding(10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            Box(Modifier.size(6.dp).clip(CircleShape).background(accent))
-            Text(item.instrument.name,fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=colors.text,modifier=Modifier.weight(1f))
-        }
-        Text(InstrumentFormat.date(item.createdMillis),fontSize=11.sp,color=colors.secondaryText,maxLines=1,modifier=Modifier.padding(start=10.dp,end=10.dp,bottom=10.dp))
     }
 }
 @Composable private fun LabDetail(store:ObservationStore,item:Observation,onClose:()->Unit,onDeleted:()->Unit,onError:(String)->Unit){
@@ -335,17 +343,26 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     var deleting by remember{mutableStateOf(false)}
     var display by remember(item.id){mutableStateOf(TelescopeDisplay())}
     Row(verticalAlignment=Alignment.CenterVertically){
-        TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("‹ All originals")}
+        TextButton(onClick=onClose,modifier=Modifier.heightIn(min=48.dp)){Text("‹ All results")}
         Spacer(Modifier.weight(1f))
         StatusChip(item.instrument.name,if(item.instrument==Instrument.Microscope)ChipTone.MICRO else ChipTone.COSMIC)
     }
-    ObservationViewport(item.instrument,"Local original · display only",synthetic=false,live=false,zoom=display.zoom,panX=display.x,panY=display.y,
+    val provenance=produceState<String?>(null,item.id){value=withContext(Dispatchers.IO){runCatching{item.provenance?.readText()}.getOrNull()}}.value
+    ObservationViewport(item.instrument,if(item.result!=null)"Stacked result · grey working copy" else "Local original · display only",synthetic=false,live=false,zoom=display.zoom,panX=display.x,panY=display.y,
         allowPan=item.instrument==Instrument.Telescope,description="Saved ${item.instrument.name.lowercase()} original, display preview",
         onTransform={z,x,y->val zoomed=display.zoomBy(z-display.zoom);display=zoomed.pan(x-zoomed.x,y-zoomed.y)},modifier=Modifier.height(340.dp)){
         if(bitmap!=null)Image(bitmap.asImageBitmap(),contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
         else Text("Image could not be displayed.",color=Color.White.copy(alpha=.8f),style=MaterialTheme.typography.bodySmall)
     }
     StatusChip(InstrumentFormat.date(item.createdMillis))
+    GlassPanel(Modifier.fillMaxWidth(),corner=18.dp){
+        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+            Text(if(item.result!=null)"Stacked on this device from ${item.originals.size} originals" else if(item.originals.size>1)"${item.originals.size} originals, not stacked" else "Single original",
+                style=MaterialTheme.typography.titleSmall.copy(fontWeight=FontWeight.SemiBold),color=colors.text)
+            Text("Every original is kept unmodified next to the result. Deleting removes the result, its originals and its record together.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+            if(provenance!=null)Text(provenance,fontFamily=FontFamily.Monospace,fontSize=11.sp,color=colors.secondaryText,maxLines=12)
+        }
+    }
     DetailCard("Scientific integrity",Glyph.LOCK,"Local original · provenance unverified"){ScientificIntegrityPanel(store,item)}
     if(bitmap!=null){
         GlassPanel(Modifier.fillMaxWidth(),corner=18.dp){
@@ -361,7 +378,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
             }
         }
     }
-    OutlinedButton(onClick={deleting=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Delete original and metadata")}
+    OutlinedButton(onClick={deleting=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text(if(item.provenance!=null)"Delete result, originals and record" else "Delete original and metadata")}
     if(deleting)AlertDialog(onDismissRequest={deleting=false},title={Text("Delete observation?")},text={Text("The original and associated metadata will be deleted from local storage.")},
         confirmButton={TextButton(onClick={deleting=false;scope.launch{val ok=withContext(Dispatchers.IO){runCatching{store.delete(item.id)}.getOrDefault(false)};if(ok)onDeleted() else onError("Deletion failed.")}}){Text("Delete")}},
         dismissButton={TextButton(onClick={deleting=false}){Text("Cancel")}})

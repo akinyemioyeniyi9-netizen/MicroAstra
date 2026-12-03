@@ -116,7 +116,3 @@ class ObservationStore(private val root: File) {
         return set?.deleteRecursively() ?: item.file.delete()
     }
 }
-object CaptureGate {
-    fun canOpen(validationEnabled: Boolean, acknowledged: Boolean, permissionGranted: Boolean, available: Boolean): Boolean =
-        validationEnabled && acknowledged && permissionGranted && available
-}
