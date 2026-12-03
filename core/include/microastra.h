@@ -129,6 +129,54 @@ typedef struct {
 } ma_burst_v1;
 ma_status ma_burst_stack_gray8(ma_context *ctx, const ma_frame_v1 *const *frames, uint32_t count,
                                uint8_t *out_pixels, size_t out_capacity, ma_burst_v1 *info);
+/* B20 microscope scale calibration, calibrated length and scale bar (core/src/measurement.cpp).
+ * The scale is measured from an image of a periodic known-pitch target (ruler or stage
+ * micrometer): the caller gives the target's pitch and a segment drawn across its graduations;
+ * the engine measures the graduation period in pixels by autocorrelation, corrects small segment
+ * tilt (+/-12 degrees) and fits graduation positions by least squares. Never derived from zoom.
+ * A calibration applies only to the camera, zoom, focus and resolution it was measured at; the
+ * apps enforce that binding. Uncertainties are standard (k=1), first-order propagated, and are
+ * engineering estimates until validated against independent references on a device. */
+#define MA_CAP_SCALE_CALIBRATION UINT64_C(64)
+#define MA_MEASURE_MAX_PIXELS UINT64_C(16777216)
+#define MA_SCALE_MIN_SEGMENT_PX 32.0
+#define MA_SCALE_MAX_SEGMENT_PX 4096.0
+#define MA_SCALE_MIN_PERIOD_PX 3.0
+typedef struct {
+    uint32_t struct_size, abi_version;
+    double x0, y0, x1, y1;    /* segment across the graduations, pixel centres */
+    uint32_t band_half_width; /* perpendicular averaging, 0..16 pixels each side */
+    double pitch_um;          /* physical graduation pitch of the target, micrometres */
+    double pitch_u_um;        /* standard uncertainty of that pitch (target specification) */
+} ma_scale_request_v1;
+typedef struct {
+    uint32_t struct_size, abi_version;
+    double period_px, period_u_px; /* graduation period and its standard uncertainty */
+    double um_per_px, um_per_px_u; /* scale and its standard uncertainty */
+    double correlation;            /* autocorrelation peak, 0..1 */
+    double angle_correction_deg;   /* applied tilt correction relative to the drawn segment */
+    double residual_rms_px;        /* graduation-position regression residual */
+    uint32_t graduations;          /* graduations used in the regression */
+} ma_scale_calibration_v1;
+/* MA_AMBIGUOUS when no clear periodic structure, fewer than 5 graduations, or an irregular fit;
+ * diagnostic fields are still filled where computed. Segment endpoints must lie in the frame and
+ * its length must be 32..4096 pixels. */
+ma_status ma_calibrate_scale_gray8(ma_context *ctx, const ma_frame_v1 *frame,
+                                   const ma_scale_request_v1 *request, ma_scale_calibration_v1 *out);
+typedef struct {
+    uint32_t struct_size, abi_version;
+    double length_px, length_um, length_u_um; /* standard uncertainty, k=1 */
+} ma_length_v1;
+/* Length between two image points with endpoint placement uncertainty point_u_px (each axis). */
+ma_status ma_measure_length(const ma_scale_calibration_v1 *calibration, double x0, double y0, double x1,
+                            double y1, double point_u_px, ma_length_v1 *out);
+typedef struct {
+    uint32_t struct_size, abi_version;
+    double length_um, length_px;
+} ma_scale_bar_v1;
+/* Largest 1/2/5 x 10^k micrometre bar not longer than target_fraction (0.05..0.5) of the width. */
+ma_status ma_scale_bar(double um_per_px, uint32_t image_width_px, double target_fraction,
+                       ma_scale_bar_v1 *out);
 #ifdef __cplusplus
 }
 #endif
