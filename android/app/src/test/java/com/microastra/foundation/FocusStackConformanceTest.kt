@@ -44,6 +44,33 @@ class FocusStackConformanceTest {
         f.objects("android_diopters").forEach {
             assertEquals(it.toString(), doubles(it, "expected"), FocusSweep.androidDiopters(it.getDouble("minimum_focus"), it.getDouble("far"), it.getInt("count")))
         }
+        f.objects("around").forEach {
+            assertEquals(it.toString(), doubles(it, "expected"),
+                FocusSweep.around(it.getDouble("centre"), it.getDouble("nearest"), it.getDouble("farthest"), it.getDouble("half_width"), it.getInt("count")))
+        }
+        f.objects("frames_used").forEach {
+            val a = it.getJSONArray("index")
+            val index = ByteArray(a.length()) { i -> a.getInt(i).toByte() }
+            assertEquals(it.toString(), it.getInt("expected"), FocusSummary.framesUsed(index, it.getInt("frames")))
+        }
+        f.objects("summary").forEach {
+            assertEquals(it.getString("expected"),
+                FocusSummary.message(it.getInt("frames"), it.getInt("used"), it.getDouble("undetermined_fraction"), it.getInt("width"), it.getInt("height")))
+        }
+        val modes = f.getJSONObject("modes")
+        Instrument.entries.forEach { i ->
+            val a = modes.getJSONArray(i.name)
+            assertEquals((0 until a.length()).map { a.getString(it) }, CaptureMode.available(i).map { it.key })
+        }
+        assertEquals(modes.getInt("focus_frames"), CaptureMode.FOCUS.frames)
+        val p = f.getJSONObject("focus_provenance")
+        val s = p.getJSONArray("shifts")
+        val input = ProvenanceInput(Instrument.Microscope, p.getLong("created_ms"), "test", CaptureMode.FOCUS, p.getString("lens"), CaptureMode.FOCUS.frames,
+            listOf(p.getLong("original_bytes") to p.getString("original_sha256")), p.getInt("engine_abi"), "OK",
+            p.getJSONArray("working").getInt(0), p.getJSONArray("working").getInt(1),
+            (0 until s.length()).map { s.getJSONArray(it).getInt(0) to s.getJSONArray(it).getInt(1) }, null,
+            p.getJSONArray("result").getInt(0), p.getJSONArray("result").getInt(1))
+        assertEquals(p.getString("expected"), Provenance.json(input))
         f.objects("video_allowed_seconds").forEach {
             assertEquals(it.toString(), it.getInt("expected"), VideoPolicy.allowedSeconds(it.getLong("bits_per_second"), it.getLong("free_bytes")))
         }

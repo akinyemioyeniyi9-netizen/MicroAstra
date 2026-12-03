@@ -200,6 +200,27 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         next(token)
     }
 
+    /// B21: captures `count` frames across a short locked-focus sweep centred on the current lens position
+    /// (FocusSweep.around, 0.08 of the lens travel either side), for focus stacking. Refused with a message when the
+    /// lens cannot lock focus at a chosen position.
+    func captureFocusSweep(_ count: Int) {
+        guard captureValidationEnabled, active, ready, requested == 0 else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            let device = self.input?.device
+            let supported = device?.isLockingFocusWithCustomLensPositionSupported ?? false
+            let centre = Double(device?.lensPosition ?? 0.5)
+            let sweep = supported ? FocusSweep.around(centre: centre, nearest: 0, farthest: 1, halfWidth: 0.08, count: count) : []
+            DispatchQueue.main.async {
+                guard sweep.count == count else {
+                    self.status = "This lens cannot be focused manually, so a focus sweep is not possible. Use Stack instead."
+                    return
+                }
+                self.capture(count, lensPositions: sweep.map { Float($0) })
+            }
+        }
+    }
+
     private func next(_ token: Int) {
         let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
         settings.photoQualityPrioritization = .speed

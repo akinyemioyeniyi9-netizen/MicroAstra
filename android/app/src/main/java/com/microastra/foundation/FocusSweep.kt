@@ -30,7 +30,37 @@ object FocusSweep {
         return positions(minimumFocusDiopters, min(max(farDiopters, 0.0), minimumFocusDiopters), count)
     }
 
+    /**
+     * Sweep of [count] positions centred on the current focus [centre], [halfWidth] either side, clamped to the lens
+     * range and ordered from the [nearest] end to the [farthest] end (whichever unit the platform uses). Empty if the
+     * count is out of range or the half width is not positive.
+     */
+    fun around(centre: Double, nearest: Double, farthest: Double, halfWidth: Double, count: Int): List<Double> {
+        if (!(halfWidth > 0.0) || !centre.isFinite() || !nearest.isFinite() || !farthest.isFinite()) return emptyList()
+        val lo = min(nearest, farthest)
+        val hi = max(nearest, farthest)
+        val toNear = if (nearest >= farthest) 1.0 else -1.0
+        val c = centre.coerceIn(lo, hi)
+        return positions((c + toNear * halfWidth).coerceIn(lo, hi), (c - toNear * halfWidth).coerceIn(lo, hi), count)
+    }
+
     private fun round4(v: Double) = (v * 10_000).roundToInt() / 10_000.0
+}
+
+/** B21 wording for a focus-stacked result, shared with iOS through focus_video_logic.json. */
+object FocusSummary {
+    /** Number of distinct frames that supplied at least one pixel, from the engine's index map (255 = undetermined). */
+    fun framesUsed(index: ByteArray, frameCount: Int): Int {
+        val seen = BooleanArray(frameCount)
+        for (b in index) { val v = b.toInt() and 255; if (v < frameCount) seen[v] = true }
+        return seen.count { it }
+    }
+
+    fun message(frames: Int, used: Int, undeterminedFraction: Double, width: Int, height: Int): String {
+        val percent = (undeterminedFraction * 100).roundToInt()
+        val detail = if (percent > 0) " $percent % of the image had too little detail in every frame and is taken from the sharpest overall frame." else ""
+        return "Focus-stacked $frames frames on this device; $used contributed sharp detail. Grey working copy, $width × $height px.$detail"
+    }
 }
 
 object VideoPolicy {
