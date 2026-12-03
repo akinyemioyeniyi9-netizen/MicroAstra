@@ -28,8 +28,9 @@ enum AdvancedCapturePlan {
         if q.frames>1 && p.burst != .reported{issues.append("Burst capability is not reported; select one frame.")}
         if let v=q.focus,p.focus?.contains(v) != true{issues.append("Manual focus unavailable or outside reported range.")}
         if (q.iso==nil) != (q.exposureNs==nil){issues.append("Supply both ISO and exposure, or use automatic exposure.")}
-        if let v=q.iso, p.iso?.contains(v) != true || v<=0{issues.append("ISO unavailable or outside reported range.")}
-        if let v=q.exposureNs, p.exposureNs?.contains(v) != true || v<=0{issues.append("Exposure unavailable or outside reported range.")}
+        // Whole-number ISO and nanoseconds only, as on Android (shared/conformance/app_logic.json).
+        if let v=q.iso, p.iso?.contains(v) != true || v<=0 || v.rounded() != v{issues.append("ISO unavailable or outside reported integer range.")}
+        if let v=q.exposureNs, p.exposureNs?.contains(v) != true || v<=0 || v.rounded() != v{issues.append("Exposure unavailable or outside reported range.")}
         let format:OriginalFormat? = q.preferRaw && p.raw == .reported ? .dng : (p.jpeg == .reported ? .jpeg:nil)
         if q.preferRaw && format == .jpeg{notes.append("RAW not confirmed; proposed fallback is original processed JPEG, not RAW.")}
         if format==nil{issues.append("No supported original format reported.")}

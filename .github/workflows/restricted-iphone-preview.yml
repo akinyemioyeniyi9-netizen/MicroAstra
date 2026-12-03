@@ -31,7 +31,17 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RECIPIENT" =~ ^age1[023456789acdefghjklmnpqrstuvwxyz]{58}$ ]]
-          brew install age
+          # Pinned age v1.2.1 release, verified by SHA-256 (no unpinned Homebrew resolution).
+          case "$(uname -m)" in
+            x86_64) arch=amd64; sum=424e1d64438a730626540b2e01e98d132a64214442ca9465b3e82336d12e633e ;;
+            arm64) arch=arm64; sum=cf79875bd5970dc2dac60c87fa50cee1ff1f9a41b0eb273f65e174aff37c367a ;;
+            *) echo "Unsupported runner architecture"; exit 1 ;;
+          esac
+          curl --fail --location --silent --show-error "https://github.com/FiloSottile/age/releases/download/v1.2.1/age-v1.2.1-darwin-$arch.tar.gz" -o "$RUNNER_TEMP/age.tar.gz"
+          echo "$sum  $RUNNER_TEMP/age.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/age.tar.gz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
+          export PATH="$RUNNER_TEMP/age:$PATH"
           age --version
           printf 'recipient check' | age -r "$RECIPIENT" -o "$RUNNER_TEMP/recipient-check.age"
           # Exercise the same encryption/decryption mechanism with a disposable key.

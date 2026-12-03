@@ -82,13 +82,24 @@ fun observationThumbnail(item: Observation, maxPixel: Int): Bitmap? = runCatchin
     require(bounds.outWidth > 0 && bounds.outHeight > 0)
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxPixel) sample *= 2
-    BitmapFactory.decodeFile(item.file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-        ?.takeIf { it.width <= maxPixel && it.height <= maxPixel }
+    val decoded = BitmapFactory.decodeFile(item.file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?.takeIf { it.width <= maxPixel && it.height <= maxPixel } ?: return@runCatching null
+    // Show JPEG originals upright (EXIF orientation); the stored bytes are never changed.
+    val degrees = if (item.file.name.endsWith(".jpg")) runCatching {
+        when (android.media.ExifInterface(item.file.path).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+            android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+    }.getOrDefault(0f) else 0f
+    if (degrees == 0f) decoded
+    else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, android.graphics.Matrix().apply { postRotate(degrees) }, true)
 }.getOrNull()
 
 // MARK: Glyphs (drawn, so no icon dependency)
 
-enum class Glyph { PLUS, MINUS, CAMERA, CHIP, SPARK, TEXT_SIZE, MOTION, REFRESH, RESET, UP, DOWN, LEFT, RIGHT, LOCK, WARNING, CHEVRON_DOWN, ARROW_OUT, GEAR, GRID, BACK, STOP }
+enum class Glyph { PLUS, MINUS, CAMERA, CHIP, SPARK, TEXT_SIZE, MOTION, REFRESH, RESET, UP, DOWN, LEFT, RIGHT, LOCK, WARNING, CHEVRON_DOWN, ARROW_OUT, GEAR, GRID, BACK, STOP, SUN, LAYERS, LENS, SHIELD, CHECK, TRASH, CELL, STAR }
 
 @Composable
 fun GlyphIcon(glyph: Glyph, tint: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
@@ -170,6 +181,44 @@ fun DrawScope.drawGlyph(glyph: Glyph, tint: Color) {
         }
         Glyph.GRID -> for (r in 0..1) for (c in 0..1)
             drawRoundRect(tint, Offset(w * (.14f + c * .4f), w * (.14f + r * .4f)), Size(w * .32f, w * .32f), androidx.compose.ui.geometry.CornerRadius(w * .06f), style = s)
+        Glyph.SUN -> {
+            drawCircle(tint, w * .17f, Offset(w * .5f, w * .5f), style = s)
+            for (i in 0 until 8) {
+                val a = i * PI / 4
+                drawLine(tint, Offset(w * .5f + w * .3f * cos(a).toFloat(), w * .5f + w * .3f * sin(a).toFloat()),
+                    Offset(w * .5f + w * .42f * cos(a).toFloat(), w * .5f + w * .42f * sin(a).toFloat()), s.width, StrokeCap.Round)
+            }
+            drawLine(tint, Offset(w * .12f, w * .88f), Offset(w * .88f, w * .12f), s.width * 1.2f, StrokeCap.Round)
+        }
+        Glyph.LAYERS -> for (k in 0..2) {
+            val y = w * (.2f + k * .2f)
+            drawPath(Path().apply { moveTo(w * .1f, y + w * .15f); lineTo(w * .5f, y); lineTo(w * .9f, y + w * .15f); lineTo(w * .5f, y + w * .3f); close() }, tint.copy(alpha = if (k == 0) 1f else .6f), style = s)
+        }
+        Glyph.LENS -> drawPath(Path().apply { moveTo(w * .5f, w * .08f); quadraticBezierTo(w * .78f, w * .5f, w * .5f, w * .92f); quadraticBezierTo(w * .22f, w * .5f, w * .5f, w * .08f); close() }, tint, style = s)
+        Glyph.SHIELD -> {
+            drawPath(Path().apply { moveTo(w * .5f, w * .08f); lineTo(w * .85f, w * .22f); lineTo(w * .85f, w * .48f); quadraticBezierTo(w * .85f, w * .8f, w * .5f, w * .93f); quadraticBezierTo(w * .15f, w * .8f, w * .15f, w * .48f); lineTo(w * .15f, w * .22f); close() }, tint, style = s)
+            chevron(Offset(w * .34f, w * .5f), Offset(w * .46f, w * .62f), Offset(w * .67f, w * .4f))
+        }
+        Glyph.CHECK -> chevron(Offset(w * .2f, w * .52f), Offset(w * .42f, w * .74f), Offset(w * .82f, w * .3f))
+        Glyph.TRASH -> {
+            drawLine(tint, Offset(w * .15f, w * .28f), Offset(w * .85f, w * .28f), s.width, StrokeCap.Round)
+            drawLine(tint, Offset(w * .38f, w * .28f), Offset(w * .38f, w * .15f), s.width, StrokeCap.Round)
+            drawLine(tint, Offset(w * .38f, w * .15f), Offset(w * .62f, w * .15f), s.width, StrokeCap.Round)
+            drawLine(tint, Offset(w * .62f, w * .15f), Offset(w * .62f, w * .28f), s.width, StrokeCap.Round)
+            drawPath(Path().apply { moveTo(w * .25f, w * .3f); lineTo(w * .3f, w * .88f); lineTo(w * .7f, w * .88f); lineTo(w * .75f, w * .3f) }, tint, style = s)
+        }
+        Glyph.CELL -> {
+            drawCircle(tint, w * .4f, Offset(w * .5f, w * .5f), style = s)
+            drawCircle(tint.copy(alpha = .4f), w * .12f, Offset(w * .42f, w * .42f))
+            drawCircle(tint, w * .05f, Offset(w * .66f, w * .6f))
+        }
+        Glyph.STAR -> {
+            drawCircle(tint, w * .4f, Offset(w * .5f, w * .5f), style = s)
+            drawPath(Path().apply {
+                moveTo(w * .5f, w * .26f); lineTo(w * .55f, w * .45f); lineTo(w * .74f, w * .5f); lineTo(w * .55f, w * .55f)
+                lineTo(w * .5f, w * .74f); lineTo(w * .45f, w * .55f); lineTo(w * .26f, w * .5f); lineTo(w * .45f, w * .45f); close()
+            }, tint)
+        }
     }
 }
 

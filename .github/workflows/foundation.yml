@@ -25,19 +25,61 @@ jobs:
       - run: ./build/portable_conformance
       - run: python3 validation/b14/check_pending_baseline.py
       - run: python3 -m unittest discover -s validation/b14 -p 'test_*.py'
+      - run: python3 validation/b16/check_device_results.py
       - run: python3 validation/b15/check_restricted_readiness.py
       - run: python3 -m unittest discover -s validation/b16 -p 'test_*.py'
       - run: python3 -m unittest discover -s validation/b15 -p 'test_*.py'
+      - name: C++ engine versus Python oracle (B18 reference, B19 port)
+        run: MICROASTRA_CORE_LIB="$PWD/build/libmicroastra_core_host.so" python3 -m unittest discover -s validation/b18 -p 'test_*.py'
+  sanitizers:
+    # AddressSanitizer and UndefinedBehaviorSanitizer over every core test.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: >-
+          cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+      - run: cmake --build build-asan --parallel 2
+      - run: ctest --test-dir build-asan --output-on-failure
+  lint:
+    # Pinned, hash-checked formatter and linter; see .clang-format and ruff.toml.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install pinned tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/lint"
+          printf '%s\n' \
+            'clang-format==18.1.8 --hash=sha256:2de122b8aa78ba49e326f974131caab2c79f4ae877c227cd4e3e5d82a98d21e5' \
+            'ruff==0.8.6 --hash=sha256:7ae4478b1471fc0c44ed52a6fb787e641a2ac58b1c1f91763bafbc2faddc5117' > "$RUNNER_TEMP/lint.txt"
+          "$RUNNER_TEMP/lint/bin/pip" install --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/lint.txt"
+      - name: C and C++ formatting
+        run: git ls-files '*.c' '*.cpp' '*.h' | xargs "$RUNNER_TEMP/lint/bin/clang-format" --dry-run --Werror
+      - name: Python lint
+        run: '"$RUNNER_TEMP/lint/bin/ruff" check .'
   android-build:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Verify Gradle distribution
+      - name: Verify Gradle wrapper
+        # The wrapper jar must match Gradle's published checksum; gradle-wrapper.properties pins the
+        # 9.6.1 distribution by SHA-256 (distributionSha256Sum), which the wrapper itself enforces.
         run: |
-          curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-9.6.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
-          echo "9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          expected="$(curl --fail --location --silent --show-error https://services.gradle.org/distributions/gradle-8.14.3-wrapper.jar.sha256)"
+          echo "$expected  android/gradle/wrapper/gradle-wrapper.jar" | sha256sum -c -
+          grep -qx 'distributionSha256Sum=9c0f7faeeb306cb14e4279a3e084ca6b596894089a0638e68a07c945a32c9e14' android/gradle/wrapper/gradle-wrapper.properties
+      - name: Host build of the JNI bridge for JVM tests
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          cmake -S . -B build-jni -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF -DMICROASTRA_HOST_JNI=ON
+          cmake --build build-jni --target microastra_jni_host --parallel 2
+          echo "MICROASTRA_HOST_JNI=$PWD/build-jni/libmicroastra_jni_host.so" >> "$GITHUB_ENV"
       - name: Build Android foundation
         working-directory: android
         run: |
@@ -55,7 +97,7 @@ jobs:
           fi
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           "$manager" --sdk_root="$ANDROID_HOME" "platforms;android-35" "build-tools;36.0.0" "ndk;27.0.12077973" "cmake;3.22.1"
-          "$RUNNER_TEMP/gradle-9.6.1/bin/gradle" --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:dependencies --configuration debugRuntimeClasspath
+          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:dependencies --configuration debugRuntimeClasspath
       - name: Inspect restricted Android debug APK
         run: python3 validation/b15/inspect_build.py android android/app/build/outputs/apk/debug/app-debug.apk
   ios-app:

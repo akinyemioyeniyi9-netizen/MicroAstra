@@ -70,10 +70,16 @@ jobs:
           for r in Microscope Telescope Laboratory Settings; do cap "05-$(echo $r | tr A-Z a-z)-dark" -microastra.previewRoute "$r"; done
           # Camera layout (debug simulator hook: labelled placeholder, no capture session): preview and shutter together.
           cap 11-microscope-camera-layout-dark -microastra.previewRoute Microscope -microastra.cameraLayoutPreview
+          # Flow stages (simulator debug hooks): Sun check before the Telescope camera, and a result screen produced by
+          # the real engine from a labelled synthetic pattern (never saved, not a capture).
+          cap 16-telescope-sun-check-dark -microastra.previewRoute SunSafety
+          cap 17-microscope-result-synthetic-dark -microastra.previewRoute Result
           xcrun simctl ui "$UDID" appearance light
           cap 06-home-light -microastra.skipLaunch
           for r in Microscope Telescope Laboratory Settings; do cap "07-$(echo $r | tr A-Z a-z)-light" -microastra.previewRoute "$r"; done
           cap 11-telescope-camera-layout-light -microastra.previewRoute Telescope -microastra.cameraLayoutPreview
+          cap 16-telescope-sun-check-light -microastra.previewRoute SunSafety
+          cap 17-microscope-result-synthetic-light -microastra.previewRoute Result
           # Live appearance change: open in light, switch the system to dark while the screen is showing.
           rm -f "$marker"; xcrun simctl launch "$UDID" $id -microastra.previewRoute Telescope > /dev/null
           for i in $(seq 1 60); do [ -f "$marker" ] && break; sleep 0.5; done; sleep 3
@@ -240,6 +246,15 @@ jobs:
           "$adb" shell am force-stop com.microastra.foundation
           "$adb" shell cmd uimode night yes
           "$adb" shell am start -W -n $act --es microastra.previewRoute Microscope --ez microastra.cameraLayoutPreview true; sleep 5; shot 11-microscope-camera-layout-dark
+          # Flow stages (debug-only hooks): Sun check before the Telescope camera, and a result screen produced by the
+          # real engine from a labelled synthetic pattern (never saved, not a capture). Dark, then light.
+          for theme in dark light; do
+            "$adb" shell cmd uimode night $([ $theme = dark ] && echo yes || echo no)
+            "$adb" shell am force-stop com.microastra.foundation
+            "$adb" shell am start -W -n $act --es microastra.previewRoute SunSafety; sleep 5; shot 16-telescope-sun-check-$theme
+            "$adb" shell am force-stop com.microastra.foundation
+            "$adb" shell am start -W -n $act --es microastra.previewRoute Result; sleep 6; shot 17-microscope-result-synthetic-$theme
+          done
           ls -la "$out"
       - name: Print screenshots into the log
         # Downscaled JPEG copies, base64-encoded between markers (see the iOS job).

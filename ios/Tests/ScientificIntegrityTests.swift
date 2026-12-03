@@ -2,8 +2,8 @@ import Foundation
 import XCTest
 @testable import MicroAstraFoundation
 final class ScientificIntegrityTests:XCTestCase{
-    func testEveryScientificOutputRemainsUnavailable(){
-        for op in ScientificOutput.allCases{for origin in ImageOrigin.allCases{XCTAssertFalse(ScientificIntegrity.outputAvailable(op,origin:origin))}}
+    // Output restrictions are checked once, for both platforms, in SharedConformanceTests.
+    func testOriginLabels(){
         XCTAssertEqual(ScientificIntegrity.origin(selected:false),.synthetic)
         XCTAssertEqual(ScientificIntegrity.origin(selected:true),.localUnverified)
     }
