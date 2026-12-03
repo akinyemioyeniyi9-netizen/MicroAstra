@@ -567,16 +567,15 @@ private struct ResultScreen: View {
             }
             HStack(spacing: 10) {
                 if saved == nil {
-                    Button(action: discard) { Label("Discard", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 52) }
+                    Button(action: discard) { Label("Discard", systemImage: "trash").lineLimit(1).frame(maxWidth: .infinity, minHeight: 52) }
                         .buttonStyle(.bordered).tint(colors.text).disabled(!processing.isEmpty || synthetic)
                     Button(action: save) { Text("Save to Laboratory").font(.headline).frame(maxWidth: .infinity, minHeight: 52) }
                         .buttonStyle(.borderedProminent).tint(accent).disabled(outcome == nil || !processing.isEmpty || synthetic)
-                        .layoutPriority(1)
                 } else {
                     Button(action: captureAgain) { Text("Capture again").frame(maxWidth: .infinity, minHeight: 52) }
                         .buttonStyle(.bordered).tint(colors.text)
                     Button(action: openLaboratory) { Text("Saved · open Laboratory").font(.headline).frame(maxWidth: .infinity, minHeight: 52) }
-                        .buttonStyle(.borderedProminent).tint(accent).layoutPriority(1)
+                        .buttonStyle(.borderedProminent).tint(accent)
                 }
             }
             .padding(16)

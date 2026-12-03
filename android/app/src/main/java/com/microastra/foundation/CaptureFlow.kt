@@ -203,7 +203,7 @@ private fun CompactSafetyLine() {
     ) {
         GlyphIcon(Glyph.WARNING, fg, size = 16.dp)
         Text("Never point the camera at the Sun. Solar viewing is excluded.", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-            color = if (dark) Color(0xFFFDF3C7) else Color(0xFF3D2200), maxLines = 2)
+            color = if (dark) Color(0xFFFDF3C7) else Color(0xFF3D2200))
     }
 }
 
