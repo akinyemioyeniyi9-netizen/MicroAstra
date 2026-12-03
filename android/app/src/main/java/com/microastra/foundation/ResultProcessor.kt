@@ -98,6 +98,7 @@ object ResultProcessor {
             return Outcome(instrument, mode, frames, display, null, null, provenance("DECODE_FAILED", first?.width, first?.height, null, null, null, null),
                 "The frames could not be prepared for stacking. The originals are kept as captured.")
         }
+        if (mode == CaptureMode.FOCUS) return focus(instrument, mode, frames, display, working.map { gray(it!!) }, first.width, first.height, capture, ::provenance, progress)
         progress("Aligning and stacking on device")
         val burst = EngineBridge.burstStack(working.map { gray(it!!) }, first.width, first.height)
         val status = StackSummary.statusName(burst.status)
@@ -116,6 +117,32 @@ object ResultProcessor {
             provenance(status, first.width, first.height, burst.shifts, null, burst.width, burst.height),
             "Stacked ${frames.size} frames on this device. Grey working copy, ${burst.width} × ${burst.height} px.",
             AnalysisImage(burst.pixels, burst.width, burst.height), capture?.at(burst.width, burst.height))
+    }
+
+    /** B21: focus stack of a sweep. Frames differ in focus and magnification, so the result carries no scale geometry. */
+    private fun focus(
+        instrument: Instrument, mode: CaptureMode, frames: List<ByteArray>, display: Bitmap?, grays: List<ByteArray>, width: Int, height: Int,
+        capture: CaptureGeometry?, provenance: (String?, Int?, Int?, List<Pair<Int, Int>>?, Int?, Int?, Int?) -> ProvenanceInput, progress: (String) -> Unit,
+    ): Outcome {
+        progress("Aligning and focus stacking on device")
+        val stack = FocusStackBridge.stack(grays, width, height)
+        val status = StackSummary.statusName(stack.status)
+        val pixels = stack.pixels
+        if (stack.status != EngineBridge.OK || pixels == null) {
+            val message = if (stack.status == EngineBridge.AMBIGUOUS) {
+                "The frames could not be aligned with confidence (too little detail, or the phone moved), so nothing was merged. The originals are kept as captured."
+            } else {
+                "The engine did not focus stack these frames ($status). The originals are kept as captured."
+            }
+            return Outcome(instrument, mode, frames, display, null, null, provenance(status, width, height, null, null, null, null), message)
+        }
+        val result = grayBitmap(pixels, stack.width, stack.height)
+        val png = ByteArrayOutputStream().use { out -> check(result.compress(Bitmap.CompressFormat.PNG, 100, out)); out.toByteArray() }
+        val used = FocusSummary.framesUsed(stack.index ?: ByteArray(0), frames.size)
+        return Outcome(instrument, mode, frames, result, png, stack.shifts,
+            provenance(status, width, height, stack.shifts, null, stack.width, stack.height),
+            FocusSummary.message(frames.size, used, stack.undeterminedFraction, stack.width, stack.height),
+            AnalysisImage(pixels, stack.width, stack.height), null)
     }
 }
 

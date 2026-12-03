@@ -56,6 +56,31 @@ final class FocusStackTests: XCTestCase {
             XCTAssertEqual(FocusSweep.androidDiopters(minimumFocus: num(c["minimum_focus"]), far: num(c["far"]), count: c["count"] as! Int),
                            doubles(c["expected"]))
         }
+        for c in f["around"] as! [[String: Any]] {
+            XCTAssertEqual(FocusSweep.around(centre: num(c["centre"]), nearest: num(c["nearest"]), farthest: num(c["farthest"]),
+                                             halfWidth: num(c["half_width"]), count: c["count"] as! Int), doubles(c["expected"]))
+        }
+        for c in f["frames_used"] as! [[String: Any]] {
+            let index = (c["index"] as! [Int]).map { UInt8($0) }
+            XCTAssertEqual(FocusSummary.framesUsed(index, frameCount: c["frames"] as! Int), c["expected"] as! Int)
+        }
+        for c in f["summary"] as! [[String: Any]] {
+            XCTAssertEqual(FocusSummary.message(frames: c["frames"] as! Int, used: c["used"] as! Int, undeterminedFraction: num(c["undetermined_fraction"]),
+                                                width: c["width"] as! Int, height: c["height"] as! Int), c["expected"] as! String)
+        }
+        let modes = f["modes"] as! [String: Any]
+        for i in [Instrument.microscope, .telescope] {
+            XCTAssertEqual(CaptureMode.available(i).map(\.key), modes[i.rawValue] as! [String])
+        }
+        XCTAssertEqual(CaptureMode.focus.frames, modes["focus_frames"] as! Int)
+        let p = f["focus_provenance"] as! [String: Any]
+        let working = p["working"] as! [Int], result = p["result"] as! [Int]
+        let input = ProvenanceInput(instrument: .microscope, createdMillis: (p["created_ms"] as! NSNumber).int64Value, platform: "test", mode: .focus,
+                                    lens: p["lens"] as! String, framesRequested: CaptureMode.focus.frames,
+                                    originals: [(bytes: p["original_bytes"] as! Int, sha256: p["original_sha256"] as! String)],
+                                    engineAbi: p["engine_abi"] as? Int, engineStatus: "OK", workingWidth: working[0], workingHeight: working[1],
+                                    shifts: p["shifts"] as? [[Int]], failedFrame: nil, resultWidth: result[0], resultHeight: result[1])
+        XCTAssertEqual(Provenance.json(input), p["expected"] as! String)
         for c in f["video_allowed_seconds"] as! [[String: Any]] {
             XCTAssertEqual(VideoPolicy.allowedSeconds(bitsPerSecond: (c["bits_per_second"] as! NSNumber).int64Value,
                                                       freeBytes: (c["free_bytes"] as! NSNumber).int64Value), c["expected"] as? Int)

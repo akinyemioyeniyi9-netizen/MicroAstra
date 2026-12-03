@@ -279,8 +279,9 @@ private fun ModeScreen(instrument: Instrument, accent: Color, mode: CaptureMode,
                 Column {
                     InfoRow(Glyph.LENS, accent, "Lens", if (micro) "Closest-focusing rear lens, chosen automatically" else "Longest rear lens, chosen automatically", "Auto")
                     Hairline()
-                    InfoRow(Glyph.LAYERS, accent, "Capture", if (mode == CaptureMode.STACK) "${mode.frames} frames, aligned and stacked on device" else "One standard photo",
-                        if (mode == CaptureMode.STACK) "Stack" else "Single", onClick = { setMode(if (mode == CaptureMode.STACK) CaptureMode.SINGLE else CaptureMode.STACK) })
+                    val modes = CaptureMode.available(instrument)
+                    InfoRow(Glyph.LAYERS, accent, "Capture", mode.detail, mode.label,
+                        onClick = { setMode(modes[(modes.indexOf(mode) + 1) % modes.size]) })
                     Hairline()
                     InfoRow(Glyph.SHIELD, accent, "Keep original frames", "Always saved with the result for later checks") {
                         Switch(checked = true, onCheckedChange = null, enabled = false, colors = SwitchDefaults.colors(disabledCheckedTrackColor = accent.copy(alpha = .7f)),
@@ -450,7 +451,14 @@ private fun CameraScreen(
                         }
                     }, modifier = Modifier.aspectRatio(ratio))
                 }
-                PreviewLabel(if (mode == CaptureMode.STACK) "STACK · ${mode.frames} FRAMES" else "SINGLE PHOTO", Modifier.align(Alignment.TopStart).padding(12.dp))
+                PreviewLabel(
+                    when (mode) {
+                        CaptureMode.SINGLE -> "SINGLE PHOTO"
+                        CaptureMode.STACK -> "STACK · ${mode.frames} FRAMES"
+                        CaptureMode.FOCUS -> "FOCUS SWEEP · ${mode.frames} FRAMES"
+                    },
+                    Modifier.align(Alignment.TopStart).padding(12.dp),
+                )
                 PreviewLabel(String.format(java.util.Locale.ROOT, "%.1f×", zoom), Modifier.align(Alignment.TopEnd).padding(12.dp))
                 PreviewLabel(if (capturing) "Capturing · hold steady" else if (cameraReady || placeholder) "Live · not saved until you capture" else status,
                     Modifier.align(Alignment.BottomStart).padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite })
@@ -468,14 +476,16 @@ private fun CameraScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1.2f)) { InstrumentSegments(listOf(CaptureMode.SINGLE to "Single", CaptureMode.STACK to "Stack"), mode, accent) { if (!capturing) setMode(it) } }
+                Box(Modifier.weight(1.2f)) { InstrumentSegments(CaptureMode.available(instrument).map { it to it.label }, mode, accent) { if (!capturing) setMode(it) } }
                 if (zoomSteps.size > 1) Box(Modifier.weight(1f)) {
                     InstrumentSegments(zoomSteps.map { it to String.format(java.util.Locale.ROOT, "%.0f×", it) }, zoom, accent) { if (!capturing) { zoom = it; camera.setZoom(it) } }
                 }
             }
             Row(Modifier.fillMaxWidth().height(CaptureLayout.BAR.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { RoundIconButton(Glyph.GRID, "Open Laboratory", !capturing, openLaboratory) }
-                ShutterButton(accent, !placeholder && cameraReady && !capturing && foreground) { camera.capture(mode.frames) }
+                ShutterButton(accent, !placeholder && cameraReady && !capturing && foreground) {
+                    if (mode == CaptureMode.FOCUS) camera.captureFocusSweep(mode.frames) else camera.capture(mode.frames)
+                }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { RoundIconButton(Glyph.LENS, if (details) "Hide camera details" else "Show camera details") { details = !details } }
             }
         }
@@ -493,7 +503,7 @@ private fun ResultScreen(
     val colors = LocalBrandColors.current
     val stack = outcome?.mode != CaptureMode.SINGLE
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        FlowTopBar(if (stack) "Stacked result" else "Photo", onBack) {}
+        FlowTopBar(if (outcome?.mode == CaptureMode.FOCUS) "Focus stack" else if (stack) "Stacked result" else "Photo", onBack) {}
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val config = LocalConfiguration.current
             Box(
@@ -517,7 +527,7 @@ private fun ResultScreen(
                     } else {
                         Text(outcome?.message ?: saveError.ifEmpty { "No result." }, style = MaterialTheme.typography.bodyMedium, color = colors.text)
                     }
-                    Text("Shared C++ engine · translation registration · aligned mean stack", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                    Text(if (outcome?.mode == CaptureMode.FOCUS) "Shared C++ engine · translation registration · per-pixel sharpest frame" else "Shared C++ engine · translation registration · aligned mean stack", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
                 }
             }
             SectionLabel("Details", Modifier.padding(start = 4.dp))

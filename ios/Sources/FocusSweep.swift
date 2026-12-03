@@ -21,7 +21,35 @@ public enum FocusSweep {
         return positions(start: minimumFocus, end: min(max(far, 0), minimumFocus), count: count)
     }
 
+    /// Sweep of `count` positions centred on the current focus `centre`, `halfWidth` either side, clamped to the lens
+    /// range and ordered from the `nearest` end to the `farthest` end (whichever unit the platform uses). Empty if the
+    /// count is out of range or the half width is not positive.
+    public static func around(centre: Double, nearest: Double, farthest: Double, halfWidth: Double, count: Int) -> [Double] {
+        guard halfWidth > 0, centre.isFinite, nearest.isFinite, farthest.isFinite else { return [] }
+        let lo = min(nearest, farthest), hi = max(nearest, farthest)
+        let toNear: Double = nearest >= farthest ? 1 : -1
+        func clamp(_ v: Double) -> Double { min(max(v, lo), hi) }
+        let c = clamp(centre)
+        return positions(start: clamp(c + toNear * halfWidth), end: clamp(c - toNear * halfWidth), count: count)
+    }
+
     private static func round4(_ v: Double) -> Double { (v * 10_000).rounded(.toNearestOrAwayFromZero) / 10_000 }
+}
+
+/// B21 wording for a focus-stacked result, shared with Android through focus_video_logic.json.
+public enum FocusSummary {
+    /// Number of distinct frames that supplied at least one pixel, from the engine's index map (255 = undetermined).
+    public static func framesUsed(_ index: [UInt8], frameCount: Int) -> Int {
+        var seen = [Bool](repeating: false, count: max(frameCount, 0))
+        for v in index where Int(v) < frameCount { seen[Int(v)] = true }
+        return seen.filter { $0 }.count
+    }
+
+    public static func message(frames: Int, used: Int, undeterminedFraction: Double, width: Int, height: Int) -> String {
+        let percent = Int((undeterminedFraction * 100).rounded(.toNearestOrAwayFromZero))
+        let detail = percent > 0 ? " \(percent) % of the image had too little detail in every frame and is taken from the sharpest overall frame." : ""
+        return "Focus-stacked \(frames) frames on this device; \(used) contributed sharp detail. Grey working copy, \(width) × \(height) px.\(detail)"
+    }
 }
 
 /// Bounded microscope video recording (Gate R6-04): no audio, a duration cap and a storage budget.

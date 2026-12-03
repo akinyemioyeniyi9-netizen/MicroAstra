@@ -2,27 +2,325 @@
  "schema_version": 1,
  "purpose": "B21 shared capture plans: focus sweep positions and bounded video recording. Android (FocusSweep.kt) and iOS (FocusSweep.swift) must both pass. Pure logic; no optical claim.",
  "positions": [
-  {"start": 0.0, "end": 1.0, "count": 5, "expected": [0.0, 0.25, 0.5, 0.75, 1.0]},
-  {"start": 10.0, "end": 4.0, "count": 4, "expected": [10.0, 8.0, 6.0, 4.0]},
-  {"start": 0.3, "end": 0.3, "count": 2, "expected": [0.3, 0.3]},
-  {"start": 0.0, "end": 1.0, "count": 3, "expected": [0.0, 0.5, 1.0]},
-  {"start": 0.0, "end": 1.0, "count": 7, "expected": [0.0, 0.1667, 0.3333, 0.5, 0.6667, 0.8333, 1.0]},
-  {"start": 0.0, "end": 1.0, "count": 1, "expected": []},
-  {"start": 0.0, "end": 1.0, "count": 17, "expected": []}
+  {
+   "start": 0.0,
+   "end": 1.0,
+   "count": 5,
+   "expected": [
+    0.0,
+    0.25,
+    0.5,
+    0.75,
+    1.0
+   ]
+  },
+  {
+   "start": 10.0,
+   "end": 4.0,
+   "count": 4,
+   "expected": [
+    10.0,
+    8.0,
+    6.0,
+    4.0
+   ]
+  },
+  {
+   "start": 0.3,
+   "end": 0.3,
+   "count": 2,
+   "expected": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "start": 0.0,
+   "end": 1.0,
+   "count": 3,
+   "expected": [
+    0.0,
+    0.5,
+    1.0
+   ]
+  },
+  {
+   "start": 0.0,
+   "end": 1.0,
+   "count": 7,
+   "expected": [
+    0.0,
+    0.1667,
+    0.3333,
+    0.5,
+    0.6667,
+    0.8333,
+    1.0
+   ]
+  },
+  {
+   "start": 0.0,
+   "end": 1.0,
+   "count": 1,
+   "expected": []
+  },
+  {
+   "start": 0.0,
+   "end": 1.0,
+   "count": 17,
+   "expected": []
+  }
  ],
  "android_diopters": [
-  {"minimum_focus": 10.0, "far": 2.0, "count": 5, "expected": [10.0, 8.0, 6.0, 4.0, 2.0]},
-  {"minimum_focus": 5.0, "far": 8.0, "count": 2, "expected": [5.0, 5.0]},
-  {"minimum_focus": 5.0, "far": -1.0, "count": 3, "expected": [5.0, 2.5, 0.0]},
-  {"minimum_focus": 0.0, "far": 0.0, "count": 3, "expected": []}
+  {
+   "minimum_focus": 10.0,
+   "far": 2.0,
+   "count": 5,
+   "expected": [
+    10.0,
+    8.0,
+    6.0,
+    4.0,
+    2.0
+   ]
+  },
+  {
+   "minimum_focus": 5.0,
+   "far": 8.0,
+   "count": 2,
+   "expected": [
+    5.0,
+    5.0
+   ]
+  },
+  {
+   "minimum_focus": 5.0,
+   "far": -1.0,
+   "count": 3,
+   "expected": [
+    5.0,
+    2.5,
+    0.0
+   ]
+  },
+  {
+   "minimum_focus": 0.0,
+   "far": 0.0,
+   "count": 3,
+   "expected": []
+  }
  ],
  "video_allowed_seconds": [
-  {"bits_per_second": 16000000, "free_bytes": 10000000000, "expected": 60},
-  {"bits_per_second": 16000000, "free_bytes": 546288000, "expected": 11},
-  {"bits_per_second": 16000000, "free_bytes": 524288000, "expected": 0},
-  {"bits_per_second": 0, "free_bytes": 10000000000, "expected": 0}
+  {
+   "bits_per_second": 16000000,
+   "free_bytes": 10000000000,
+   "expected": 60
+  },
+  {
+   "bits_per_second": 16000000,
+   "free_bytes": 546288000,
+   "expected": 11
+  },
+  {
+   "bits_per_second": 16000000,
+   "free_bytes": 524288000,
+   "expected": 0
+  },
+  {
+   "bits_per_second": 0,
+   "free_bytes": 10000000000,
+   "expected": 0
+  }
  ],
  "video_estimated_bytes": [
-  {"bits_per_second": 16000000, "seconds": 60, "expected": 120000000}
- ]
+  {
+   "bits_per_second": 16000000,
+   "seconds": 60,
+   "expected": 120000000
+  }
+ ],
+ "around": [
+  {
+   "name": "android diopters",
+   "centre": 8.0,
+   "nearest": 10.0,
+   "farthest": 0.0,
+   "half_width": 2.0,
+   "count": 5,
+   "expected": [
+    10.0,
+    9.0,
+    8.0,
+    7.0,
+    6.0
+   ]
+  },
+  {
+   "name": "android near the closest focus",
+   "centre": 9.5,
+   "nearest": 10.0,
+   "farthest": 0.0,
+   "half_width": 2.0,
+   "count": 3,
+   "expected": [
+    10.0,
+    8.75,
+    7.5
+   ]
+  },
+  {
+   "name": "ios lens position",
+   "centre": 0.5,
+   "nearest": 0.0,
+   "farthest": 1.0,
+   "half_width": 0.08,
+   "count": 5,
+   "expected": [
+    0.42,
+    0.46,
+    0.5,
+    0.54,
+    0.58
+   ]
+  },
+  {
+   "name": "ios near the closest focus",
+   "centre": 0.02,
+   "nearest": 0.0,
+   "farthest": 1.0,
+   "half_width": 0.08,
+   "count": 3,
+   "expected": [
+    0.0,
+    0.05,
+    0.1
+   ]
+  },
+  {
+   "name": "centre outside the range is clamped",
+   "centre": 12.0,
+   "nearest": 10.0,
+   "farthest": 0.0,
+   "half_width": 1.0,
+   "count": 2,
+   "expected": [
+    10.0,
+    9.0
+   ]
+  },
+  {
+   "name": "no half width",
+   "centre": 0.5,
+   "nearest": 0.0,
+   "farthest": 1.0,
+   "half_width": 0.0,
+   "count": 5,
+   "expected": []
+  },
+  {
+   "name": "too few frames",
+   "centre": 0.5,
+   "nearest": 0.0,
+   "farthest": 1.0,
+   "half_width": 0.1,
+   "count": 1,
+   "expected": []
+  }
+ ],
+ "frames_used": [
+  {
+   "frames": 3,
+   "index": [
+    0,
+    0,
+    2,
+    255,
+    2
+   ],
+   "expected": 2
+  },
+  {
+   "frames": 2,
+   "index": [
+    255,
+    255
+   ],
+   "expected": 0
+  },
+  {
+   "frames": 4,
+   "index": [
+    0,
+    1,
+    2,
+    3,
+    7
+   ],
+   "expected": 4
+  }
+ ],
+ "summary": [
+  {
+   "frames": 8,
+   "used": 5,
+   "undetermined_fraction": 0.0,
+   "width": 944,
+   "height": 668,
+   "expected": "Focus-stacked 8 frames on this device; 5 contributed sharp detail. Grey working copy, 944 × 668 px."
+  },
+  {
+   "frames": 8,
+   "used": 8,
+   "undetermined_fraction": 0.125,
+   "width": 100,
+   "height": 80,
+   "expected": "Focus-stacked 8 frames on this device; 8 contributed sharp detail. Grey working copy, 100 × 80 px. 13 % of the image had too little detail in every frame and is taken from the sharpest overall frame."
+  },
+  {
+   "frames": 2,
+   "used": 1,
+   "undetermined_fraction": 0.004,
+   "width": 56,
+   "height": 56,
+   "expected": "Focus-stacked 2 frames on this device; 1 contributed sharp detail. Grey working copy, 56 × 56 px."
+  }
+ ],
+ "focus_provenance": {
+  "created_ms": 7,
+  "lens": "Rear lens",
+  "original_bytes": 10,
+  "original_sha256": "ab",
+  "engine_abi": 1,
+  "working": [
+   1024,
+   768
+  ],
+  "shifts": [
+   [
+    0,
+    0
+   ],
+   [
+    2,
+    -1
+   ]
+  ],
+  "result": [
+   984,
+   728
+  ],
+  "expected": "{\"format\":\"microastra.result.v1\",\"instrument\":\"Microscope\",\"created_ms\":7,\"platform\":\"test\",\"capture_mode\":\"focus\",\"lens\":\"Rear lens\",\"frames_requested\":8,\"frames_captured\":1,\"engine\":{\"abi\":1,\"operation\":\"ma_focus_stack_gray8\",\"status\":\"OK\",\"working_width\":1024,\"working_height\":768},\"shifts_px\":[[0,0],[2,-1]],\"failed_frame\":null,\"result\":{\"file\":\"result.png\",\"width\":984,\"height\":728,\"pixel_format\":\"GRAY8\"},\"originals\":[{\"file\":\"frame_0.jpg\",\"bytes\":10,\"sha256\":\"ab\"}],\"limitations\":\"Focus stack of a reduced grey working copy on this device: each pixel is taken from the frame that is sharpest there after translation-only alignment. Frames differ in focus and magnification, so no scale applies. Engineering output, not a measurement or depth claim. Originals are unmodified.\"}"
+ },
+ "modes": {
+  "Microscope": [
+   "single",
+   "stack",
+   "focus"
+  ],
+  "Telescope": [
+   "single",
+   "stack"
+  ],
+  "focus_frames": 8
+ }
 }

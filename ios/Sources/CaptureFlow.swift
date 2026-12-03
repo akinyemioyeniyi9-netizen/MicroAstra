@@ -137,7 +137,7 @@ struct InstrumentFlow: View {
             }
         }
         .brandScreenBackground()
-        .navigationTitle(stage == .analyse ? tool.title : stage == .result ? (outcome?.mode == .single ? "Photo" : "Stacked result") : instrument.rawValue)
+        .navigationTitle(stage == .analyse ? tool.title : stage == .result ? (outcome?.mode == .single ? "Photo" : outcome?.mode == .focus ? "Focus stack" : "Stacked result") : instrument.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(stage != .mode)
         .toolbar {
@@ -296,15 +296,16 @@ private struct ModeScreen: View {
                             InfoRow(systemImage: "camera.aperture", accent: accent, title: "Lens",
                                     detail: micro ? "Closest-focusing rear lens, chosen automatically" : "Longest rear lens, chosen automatically", value: "Auto")
                             Hairline()
-                            Button { mode = mode == .stack ? .single : .stack } label: {
-                                InfoRow(systemImage: "square.stack.3d.up", accent: accent, title: "Capture",
-                                        detail: mode == .stack ? "\(mode.frames) frames, aligned and stacked on device" : "One standard photo",
-                                        value: mode == .stack ? "Stack" : "Single") {
+                            Button {
+                                let modes = CaptureMode.available(instrument)
+                                mode = modes[((modes.firstIndex(of: mode) ?? 0) + 1) % modes.count]
+                            } label: {
+                                InfoRow(systemImage: "square.stack.3d.up", accent: accent, title: "Capture", detail: mode.detail, value: mode.label) {
                                     Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundColor(colors.secondaryText)
                                 }
                             }
                             .buttonStyle(.plain)
-                            .accessibilityHint("Switches between a stacked burst and a single photo")
+                            .accessibilityHint("Switches between the capture modes")
                             Hairline()
                             InfoRow(systemImage: "lock.shield", accent: accent, title: "Keep original frames", detail: "Always saved with the result for later checks") {
                                 Toggle("", isOn: .constant(true)).labelsHidden().disabled(true).tint(accent).accessibilityValue("Always on")
@@ -415,7 +416,7 @@ private struct CameraScreen: View {
                 if placeholder { CameraLayoutPlaceholder() } else { CameraPreview(session: camera.session) }
                 VStack {
                     HStack {
-                        PreviewLabel(text: mode == .stack ? "STACK · \(mode.frames) FRAMES" : "SINGLE PHOTO")
+                        PreviewLabel(text: mode == .single ? "SINGLE PHOTO" : mode == .focus ? "FOCUS SWEEP · \(mode.frames) FRAMES" : "STACK · \(mode.frames) FRAMES")
                         Spacer()
                         PreviewLabel(text: String(format: "%.1f×", locale: Locale(identifier: "en_US_POSIX"), camera.zoom))
                     }
@@ -447,7 +448,7 @@ private struct CameraScreen: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(placeholder ? "Camera layout preview. No camera is running." : "Live camera preview, not saved until you capture")
             HStack(spacing: 8) {
-                InstrumentSegments(options: [(CaptureMode.single, "Single"), (CaptureMode.stack, "Stack")], selection: $mode, accent: accent)
+                InstrumentSegments(options: CaptureMode.available(instrument).map { ($0, $0.label) }, selection: $mode, accent: accent)
                     .disabled(capturing)
                 if camera.zoomSteps.count > 1 {
                     InstrumentSegments(options: camera.zoomSteps.map { ($0, String(format: "%.0f×", locale: Locale(identifier: "en_US_POSIX"), $0)) },
@@ -459,7 +460,9 @@ private struct CameraScreen: View {
             HStack {
                 RoundIconButton(systemImage: "square.grid.2x2", label: "Open Laboratory", action: openLaboratory)
                     .disabled(capturing).frame(maxWidth: .infinity)
-                ShutterButton(accent: accent, enabled: !placeholder && camera.ready && !capturing && scene == .active) { camera.capture(mode.frames) }
+                ShutterButton(accent: accent, enabled: !placeholder && camera.ready && !capturing && scene == .active) {
+                    if mode == .focus { camera.captureFocusSweep(mode.frames) } else { camera.capture(mode.frames) }
+                }
                 RoundIconButton(systemImage: "info.circle", label: details ? "Hide camera details" : "Show camera details") { details.toggle() }
                     .frame(maxWidth: .infinity)
             }
@@ -550,7 +553,7 @@ private struct ResultScreen: View {
                                 Text(outcome?.message ?? (saveError.isEmpty ? "No result." : saveError)).font(.subheadline).foregroundColor(colors.text)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            Text("Shared C++ engine · translation registration · aligned mean stack").font(.caption).foregroundColor(colors.secondaryText)
+                            Text(outcome?.mode == .focus ? "Shared C++ engine · translation registration · per-pixel sharpest frame" : "Shared C++ engine · translation registration · aligned mean stack").font(.caption).foregroundColor(colors.secondaryText)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
