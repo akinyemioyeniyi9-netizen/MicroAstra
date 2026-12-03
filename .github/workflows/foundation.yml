@@ -33,6 +33,8 @@ jobs:
         run: MICROASTRA_CORE_LIB="$PWD/build/libmicroastra_core_host.so" python3 -m unittest discover -s validation/b18 -p 'test_*.py'
       - name: B20 scale calibration acceptance on rendered known-pitch targets
         run: MICROASTRA_CORE_LIB="$PWD/build/libmicroastra_core_host.so" python3 -m unittest discover -s validation/b20 -p 'test_*.py'
+      - name: B21 focus stacking acceptance on synthetic focus sweeps
+        run: MICROASTRA_CORE_LIB="$PWD/build/libmicroastra_core_host.so" python3 -m unittest discover -s validation/b21 -p 'test_*.py'
   sanitizers:
     # AddressSanitizer and UndefinedBehaviorSanitizer over every core test.
     runs-on: ubuntu-latest
