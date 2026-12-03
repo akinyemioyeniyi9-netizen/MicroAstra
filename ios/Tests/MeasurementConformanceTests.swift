@@ -44,6 +44,34 @@ final class MeasurementConformanceTests: XCTestCase {
         }
     }
 
+    func testBurstFocus() throws {
+        for c in try load("measurement_logic.json")["burst_focus"] as! [[String: Any]] {
+            let values = (c["values"] as! [Any]).map { ($0 as? NSNumber)?.doubleValue }
+            let got = ScaleMeasurement.burstFocus(values)
+            if let expected = (c["expected"] as? NSNumber)?.doubleValue {
+                XCTAssertEqual(got ?? .nan, expected, accuracy: 1e-12)
+            } else {
+                XCTAssertNil(got)
+            }
+        }
+    }
+
+    func testCaptureGeometryJSON() throws {
+        for c in try load("measurement_logic.json")["capture_geometry_json"] as! [[String: Any]] {
+            let focus = (c["focus"] as! [Any]).map { ($0 as? NSNumber)?.floatValue }
+            let g = CaptureGeometry(cameraId: c["camera_id"] as! String, zoom: (c["zoom"] as! NSNumber).floatValue, focus: focus,
+                                    nearestFocus: (c["nearest_focus"] as! NSNumber).floatValue, focusUnit: c["focus_unit"] as! String)
+            XCTAssertEqual(g.json(), c["expected"] as! String)
+            XCTAssertNoThrow(try JSONSerialization.jsonObject(with: Data(g.json().utf8)))
+            var p = ProvenanceInput(instrument: .microscope, createdMillis: 1, platform: "ios", mode: .single, lens: "Rear lens", framesRequested: 1,
+                                    originals: [], engineAbi: nil, engineStatus: nil, workingWidth: nil, workingHeight: nil, shifts: nil,
+                                    failedFrame: nil, resultWidth: nil, resultHeight: nil)
+            let plain = Provenance.json(p)
+            p.geometry = g
+            XCTAssertEqual(Provenance.json(p), String(plain.dropLast()) + ",\"geometry\":\(g.json())}")
+        }
+    }
+
     func testFormatting() throws {
         let f = try load("measurement_logic.json")
         for c in f["format_length"] as! [[String: Any]] {

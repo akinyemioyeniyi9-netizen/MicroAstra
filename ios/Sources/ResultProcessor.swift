@@ -17,10 +17,14 @@ public enum ResultProcessor {
         public let provenance: ProvenanceInput
         /// Plain-language outcome for the result screen.
         public let message: String
+        /// B20: grey image the analysis tools work on (the stacked result, or the single photo's working copy).
+        public let analysis: AnalysisImage?
+        /// B20: geometry of `analysis`, for binding scale calibrations; nil when the camera did not report it.
+        public let geometry: ScaleMeasurement.Geometry?
         public var stacked: Bool { resultPNG != nil }
 
         public init(instrument: Instrument, mode: CaptureMode, originals: [Data], display: CGImage?, resultPNG: Data?, shifts: [[Int]]?,
-                    provenance: ProvenanceInput, message: String) {
+                    provenance: ProvenanceInput, message: String, analysis: AnalysisImage? = nil, geometry: ScaleMeasurement.Geometry? = nil) {
             self.instrument = instrument
             self.mode = mode
             self.originals = originals
@@ -29,6 +33,8 @@ public enum ResultProcessor {
             self.shifts = shifts
             self.provenance = provenance
             self.message = message
+            self.analysis = analysis
+            self.geometry = geometry
         }
     }
 
@@ -78,19 +84,24 @@ public enum ResultProcessor {
     }
 
     public static func process(instrument: Instrument, mode: CaptureMode, lens: String, frames: [Data], now: Int64,
-                               progress: (String) -> Void = { _ in }) -> Outcome {
+                               capture: CaptureGeometry? = nil, progress: (String) -> Void = { _ in }) -> Outcome {
         let originals = frames.map { (bytes: $0.count, sha256: sha256Hex($0)) }
         func provenance(_ status: String?, _ w: Int?, _ h: Int?, _ shifts: [[Int]]?, _ failed: Int?, _ rw: Int?, _ rh: Int?) -> ProvenanceInput {
             ProvenanceInput(instrument: instrument, createdMillis: now, platform: "ios", mode: mode, lens: lens, framesRequested: mode.frames,
                             originals: originals, engineAbi: status == nil ? nil : Int(EngineBridge.abiVersion), engineStatus: status,
-                            workingWidth: w, workingHeight: h, shifts: shifts, failedFrame: failed, resultWidth: rw, resultHeight: rh)
+                            workingWidth: w, workingHeight: h, shifts: shifts, failedFrame: failed, resultWidth: rw, resultHeight: rh,
+                            geometry: capture)
         }
         if frames.count < 2 {
             progress("Preparing photo")
             let display = frames.first.flatMap { decodeUpright($0, maxSide: 2048) }
+            let analysis = frames.first.flatMap { decodeUpright($0, maxSide: Gray8.maxSide) }.flatMap { image in
+                gray(image).map { AnalysisImage(pixels: $0, width: image.width, height: image.height) }
+            }
             return Outcome(instrument: instrument, mode: mode, originals: frames, display: display, resultPNG: nil, shifts: nil,
                            provenance: provenance(nil, nil, nil, nil, nil, nil, nil),
-                           message: display == nil ? "The photo could not be displayed, but the original is kept as captured." : "Single photo. Nothing was stacked.")
+                           message: display == nil ? "The photo could not be displayed, but the original is kept as captured." : "Single photo. Nothing was stacked.",
+                           analysis: analysis, geometry: analysis.flatMap { a in capture?.at(width: a.width, height: a.height) })
         }
         let working: [CGImage?] = frames.enumerated().map { i, jpeg in
             progress("Preparing frame \(i + 1) of \(frames.count)")
@@ -121,6 +132,16 @@ public enum ResultProcessor {
         }
         return Outcome(instrument: instrument, mode: mode, originals: frames, display: result, resultPNG: encoded, shifts: burst.shifts,
                        provenance: provenance(status, first.width, first.height, burst.shifts, nil, burst.width, burst.height),
-                       message: "Stacked \(frames.count) frames on this device. Grey working copy, \(burst.width) × \(burst.height) px.")
+                       message: "Stacked \(frames.count) frames on this device. Grey working copy, \(burst.width) × \(burst.height) px.",
+                       analysis: AnalysisImage(pixels: pixels, width: burst.width, height: burst.height),
+                       geometry: capture?.at(width: burst.width, height: burst.height))
     }
+}
+
+/// B20: a tightly packed GRAY8 image for the analysis tools (calibrate, measure, count).
+public struct AnalysisImage {
+    public let pixels: [UInt8]
+    public let width: Int
+    public let height: Int
+    public init(pixels: [UInt8], width: Int, height: Int) { self.pixels = pixels; self.width = width; self.height = height }
 }

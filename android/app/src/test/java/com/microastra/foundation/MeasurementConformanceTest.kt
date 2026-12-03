@@ -42,6 +42,29 @@ class MeasurementConformanceTest {
         }
     }
 
+    @Test fun burstFocus() {
+        load("measurement_logic.json").objects("burst_focus").forEach {
+            val a = it.getJSONArray("values")
+            val values = (0 until a.length()).map { i -> if (a.isNull(i)) null else a.getDouble(i) }
+            val got = ScaleMeasurement.burstFocus(values)
+            if (it.isNull("expected")) assertEquals(it.toString(), null, got) else assertEquals(it.toString(), it.getDouble("expected"), got!!, 1e-12)
+        }
+    }
+
+    @Test fun captureGeometryJson() {
+        load("measurement_logic.json").objects("capture_geometry_json").forEach {
+            val a = it.getJSONArray("focus")
+            val focus = (0 until a.length()).map { i -> if (a.isNull(i)) null else a.getDouble(i).toFloat() }
+            val g = CaptureGeometry(it.getString("camera_id"), it.getDouble("zoom").toFloat(), focus, it.getDouble("nearest_focus").toFloat(), it.getString("focus_unit"))
+            assertEquals(it.getString("expected"), g.json())
+            JSONObject(g.json())
+            val p = ProvenanceInput(Instrument.Microscope, 1L, "android", CaptureMode.SINGLE, "Rear lens", 1, emptyList(), null, null, null, null, null, null, null, null)
+            val plain = Provenance.json(p)
+            assertEquals(plain.dropLast(1) + ",\"geometry\":${g.json()}}", Provenance.json(p.copy(geometry = g)))
+            JSONObject(Provenance.json(p.copy(geometry = g)))
+        }
+    }
+
     @Test fun formatting() {
         val f = load("measurement_logic.json")
         f.objects("format_length").forEach {

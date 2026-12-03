@@ -110,6 +110,8 @@ data class ProvenanceInput(
     val failedFrame: Int?,
     val resultWidth: Int?,
     val resultHeight: Int?,
+    /** B20: optical geometry of the burst; null when the camera did not report it (and for synthetic previews). */
+    val geometry: CaptureGeometry? = null,
 )
 
 /** Deterministic JSON (fixed key order, integers and strings only) so Android and iOS write identical records. */
@@ -143,7 +145,8 @@ object Provenance {
             "\"platform\":${str(p.platform)},\"capture_mode\":${str(p.mode.key)},\"lens\":${str(p.lens)}," +
             "\"frames_requested\":${p.framesRequested},\"frames_captured\":${p.originals.size},\"engine\":$engine," +
             "\"shifts_px\":$shifts,\"failed_frame\":${num(p.failedFrame)},\"result\":$result," +
-            "\"originals\":${originals.joinToString(",", "[", "]")},\"limitations\":${str(LIMITATIONS)}}"
+            "\"originals\":${originals.joinToString(",", "[", "]")},\"limitations\":${str(LIMITATIONS)}" +
+            (p.geometry?.let { ",\"geometry\":${it.json()}" } ?: "") + "}"
     }
 
     fun originalName(index: Int): String = "frame_$index.jpg"

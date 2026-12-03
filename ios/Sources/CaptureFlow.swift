@@ -30,7 +30,7 @@ enum FlowPreview {
 /// camera session), live camera with preview and shutter on one screen, then the stacked result to save or discard.
 /// Mirrors android/.../CaptureFlow.kt.
 struct InstrumentFlow: View {
-    enum Stage { case mode, camera, result }
+    enum Stage { case mode, camera, result, analyse }
     let instrument: Instrument
     let store: ObservationStore
     var openLaboratory: () -> Void
@@ -46,6 +46,9 @@ struct InstrumentFlow: View {
     @State private var processing: String
     @State private var saved: Observation?
     @State private var saveError = ""
+    @State private var tool = AnalysisTool.measure
+    private let calibrations = CalibrationStore(file: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("MicroAstraCalibrations", isDirectory: true).appendingPathComponent("calibrations.json"))
 
     init(instrument: Instrument, store: ObservationStore, openLaboratory: @escaping () -> Void) {
         self.instrument = instrument
@@ -76,14 +79,14 @@ struct InstrumentFlow: View {
         stage = .mode
     }
 
-    private func handle(_ frames: [Data], _ lens: String) {
+    private func handle(_ frames: [Data], _ lens: String, _ geometry: CaptureGeometry?) {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         let captureMode = mode, instrument = instrument
         outcome = nil; saved = nil; saveError = ""
         processing = "Preparing frames"
         stage = .result
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = ResultProcessor.process(instrument: instrument, mode: captureMode, lens: lens, frames: frames, now: now) { p in
+            let result = ResultProcessor.process(instrument: instrument, mode: captureMode, lens: lens, frames: frames, now: now, capture: geometry) { p in
                 DispatchQueue.main.async { processing = p }
             }
             DispatchQueue.main.async {
@@ -123,18 +126,25 @@ struct InstrumentFlow: View {
                              synthetic: synthetic,
                              discard: { outcome = nil; saved = nil; stage = .camera },
                              save: save, openLaboratory: openLaboratory,
-                             captureAgain: { outcome = nil; saved = nil; stage = .camera })
+                             captureAgain: { outcome = nil; saved = nil; stage = .camera },
+                             analyse: { tool = $0; stage = .analyse })
+            case .analyse:
+                if let o = outcome, let image = o.analysis {
+                    AnalysisScreen(tool: tool, accent: accent, image: image, geometry: o.geometry, calibrations: calibrations)
+                } else {
+                    Color.clear.onAppear { stage = .result }
+                }
             }
         }
         .brandScreenBackground()
-        .navigationTitle(stage == .result ? (outcome?.mode == .single ? "Photo" : "Stacked result") : instrument.rawValue)
+        .navigationTitle(stage == .analyse ? tool.title : stage == .result ? (outcome?.mode == .single ? "Photo" : "Stacked result") : instrument.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(stage != .mode)
         .toolbar {
             if stage != .mode {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button {
-                        if stage == .camera || synthetic { leaveCamera() } else { outcome = nil; saved = nil; stage = .camera }
+                        if stage == .analyse { stage = .result } else if stage == .camera || synthetic { leaveCamera() } else { outcome = nil; saved = nil; stage = .camera }
                     } label: { Image(systemName: "chevron.left").font(.body.weight(.semibold)) }
                     .accessibilityLabel("Back")
                 }
@@ -155,7 +165,7 @@ struct InstrumentFlow: View {
             }
         }
         .onAppear {
-            camera.onBurst = { frames, lens in handle(frames, lens) }
+            camera.onBurst = { frames, lens, geometry in handle(frames, lens, geometry) }
             if synthetic && outcome == nil {
                 let instrument = instrument
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -499,6 +509,7 @@ private struct ResultScreen: View {
     var save: () -> Void
     var openLaboratory: () -> Void
     var captureAgain: () -> Void
+    var analyse: (AnalysisTool) -> Void = { _ in }
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -557,6 +568,22 @@ private struct ResultScreen: View {
                             Hairline()
                             InfoRow(systemImage: nil, accent: accent, title: "Originals kept", detail: nil,
                                     value: synthetic ? "None · synthetic" : saved != nil ? "Yes · saved on this device" : "Yes · with the result")
+                        }
+                    }
+                    if instrument == .microscope && outcome?.analysis != nil && processing.isEmpty {
+                        SectionLabel(text: "Analyse").padding(.horizontal, 4)
+                        GlassPanel(corner: 18) {
+                            VStack(spacing: 0) {
+                                ForEach(Array(AnalysisTool.allCases.enumerated()), id: \.offset) { i, t in
+                                    if i > 0 { Hairline() }
+                                    Button { analyse(t) } label: {
+                                        InfoRow(systemImage: t.systemImage, accent: accent, title: t.title, detail: nil) {
+                                            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundColor(colors.secondaryText)
+                                        }
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
                         }
                     }
                     Text("Shifts are measured on the grey working copy (longest side \(Gray8.maxSide) px). Values are engineering outputs, not measurements.")
