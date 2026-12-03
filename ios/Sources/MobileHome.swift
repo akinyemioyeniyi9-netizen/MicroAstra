@@ -309,10 +309,12 @@ private struct GalleryView: View {
     @State private var filter = LaboratoryFilter.all
     @State private var selected: Observation?
     private func refresh() {
-        do { items = try store.list(); failureMessage = "" } catch { items = []; failureMessage = "Local storage unavailable." }
-        var t: [UUID: UIImage] = [:]
-        for item in items.prefix(60) { if let img = ObservationImages.thumbnail(item.url, maxPixel: 240) { t[item.id] = img } }
-        thumbs = t
+        // Listing and JPEG decoding happen off the main actor (ObservationLoading).
+        Task { @MainActor in
+            let result = await ObservationLoading.load(store, limit: 60, maxPixel: 240)
+            items = result.items; thumbs = result.thumbs
+            failureMessage = result.failed ? "Local storage unavailable." : ""
+        }
     }
     var body: some View {
         let colors = BrandColors.resolve(scheme)
@@ -465,8 +467,8 @@ private struct LabDetail: View {
                 Button("Cancel", role: .cancel) {}
             } message: { Text("The original and associated metadata will be deleted from local storage.") }
         }
-        .onAppear {
-            image = ObservationImages.thumbnail(item.url, maxPixel: 1024)
+        .task(id: item.id) {
+            image = await ObservationLoading.image(item.url, maxPixel: 1024)
             loaded = true
         }
     }

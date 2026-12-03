@@ -57,6 +57,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.ContentScale
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -261,10 +264,16 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     var error by remember{mutableStateOf("")}
     var selected by remember{mutableStateOf<Observation?>(null)}
     var filter by remember{mutableStateOf(LaboratoryFilter.ALL)}
+    val scope=rememberCoroutineScope()
+    // Listing and JPEG decoding run on the IO dispatcher; only the results touch Compose state.
     fun refresh(){
         selected=null
-        runCatching{store.list()}.onSuccess{items=it;error=""}.onFailure{items=emptyList();error="Local storage unavailable."}
-        thumbs=items.take(60).mapNotNull{item->observationThumbnail(item,240)?.let{item.id to it}}.toMap()
+        scope.launch{
+            val listed=withContext(Dispatchers.IO){runCatching{store.list()}}
+            items=listed.getOrDefault(emptyList());error=if(listed.isSuccess)"" else "Local storage unavailable."
+            val current=items
+            thumbs=withContext(Dispatchers.IO){current.take(60).mapNotNull{item->observationThumbnail(item,240)?.let{item.id to it}}.toMap()}
+        }
     }
     LaunchedEffect(Unit){refresh()}
     BackHandler(selected!=null){selected=null}
@@ -319,7 +328,8 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
 }
 @Composable private fun LabDetail(store:ObservationStore,item:Observation,onClose:()->Unit,onDeleted:()->Unit,onError:(String)->Unit){
     val colors=LocalBrandColors.current
-    val bitmap=remember(item.id){observationThumbnail(item,1024)}
+    val scope=rememberCoroutineScope()
+    val bitmap=produceState<android.graphics.Bitmap?>(null,item.id){value=withContext(Dispatchers.IO){observationThumbnail(item,1024)}}.value
     var note by remember(item.id){mutableStateOf("")}
     var showDraft by remember(item.id){mutableStateOf(false)}
     var deleting by remember{mutableStateOf(false)}
@@ -353,6 +363,6 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     }
     OutlinedButton(onClick={deleting=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text("Delete original and metadata")}
     if(deleting)AlertDialog(onDismissRequest={deleting=false},title={Text("Delete observation?")},text={Text("The original and associated metadata will be deleted from local storage.")},
-        confirmButton={TextButton(onClick={deleting=false;val ok=runCatching{store.delete(item.id)}.getOrDefault(false);if(ok)onDeleted() else onError("Deletion failed.")}){Text("Delete")}},
+        confirmButton={TextButton(onClick={deleting=false;scope.launch{val ok=withContext(Dispatchers.IO){runCatching{store.delete(item.id)}.getOrDefault(false)};if(ok)onDeleted() else onError("Deletion failed.")}}){Text("Delete")}},
         dismissButton={TextButton(onClick={deleting=false}){Text("Cancel")}})
 }

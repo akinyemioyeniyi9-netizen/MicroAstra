@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class StudioControl { ZOOM, CONTRAST, PAN }
 
@@ -68,14 +71,19 @@ fun InstrumentStudio(instrument: Instrument, store: ObservationStore, foreground
     var teleDisplay by remember { mutableStateOf(TelescopeDisplay()) }
     var control by remember { mutableStateOf(StudioControl.ZOOM) }
     fun resetDisplay() { microDisplay = MicroscopeDisplay(); teleDisplay = TelescopeDisplay() }
+    val scope = rememberCoroutineScope()
+    // Listing and JPEG decoding run on the IO dispatcher; only the results touch Compose state.
     fun refresh() {
         selected = null; resetDisplay()
-        runCatching { store.list().filter { it.instrument == instrument } }
-            .onSuccess { items = it; failure = "" }.onFailure { items = emptyList(); failure = "Local observations unavailable." }
-        thumbs = items.take(24).mapNotNull { item -> observationThumbnail(item, 160)?.let { item.id to it } }.toMap()
+        scope.launch {
+            val listed = withContext(Dispatchers.IO) { runCatching { store.list().filter { it.instrument == instrument } } }
+            items = listed.getOrDefault(emptyList()); failure = if (listed.isSuccess) "" else "Local observations unavailable."
+            val current = items
+            thumbs = withContext(Dispatchers.IO) { current.take(24).mapNotNull { item -> observationThumbnail(item, 160)?.let { item.id to it } }.toMap() }
+        }
     }
     LaunchedEffect(instrument) { refresh() }
-    val bitmap = remember(selected?.id) { selected?.let { observationThumbnail(it, 1024) } }
+    val bitmap = produceState<Bitmap?>(null, selected?.id) { value = selected?.let { item -> withContext(Dispatchers.IO) { observationThumbnail(item, 1024) } } }.value
 
     // Live camera (logic unchanged; still gated by CAPTURE_VALIDATION_ENABLED, acknowledgement, permission, foreground)
     var acknowledged by remember { mutableStateOf(false) }
@@ -91,8 +99,11 @@ fun InstrumentStudio(instrument: Instrument, store: ObservationStore, foreground
     }
     val camera = remember(instrument) {
         StandardCamera(context, { message, available -> status = message; ready = available }, { bytes ->
-            result = runCatching { store.save(instrument, bytes); "Original saved to Laboratory." }.getOrElse { "Storage failed; original was not saved." }
-            refresh()
+            // fsync-backed save off the main thread; the camera callback only hands over the bytes.
+            scope.launch {
+                result = withContext(Dispatchers.IO) { runCatching { store.save(instrument, bytes); "Original saved to Laboratory." }.getOrElse { "Storage failed; original was not saved." } }
+                refresh()
+            }
         })
     }
     DisposableEffect(camera) { onDispose { camera.close() } }

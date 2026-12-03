@@ -65,17 +65,21 @@ struct InstrumentStudio: View {
     private func panBy(_ dx: Double, _ dy: Double) { teleDisplay = teleDisplay.pan(dx, dy) ?? teleDisplay }
     private func refresh() {
         selected = nil; image = nil; resetDisplay()
-        do {
-            items = try store.list().filter { $0.instrument == instrument }
-            failure = ""
-        } catch { items = []; failure = "Local observations unavailable." }
-        var t: [UUID: UIImage] = [:]
-        for item in items.prefix(24) { if let img = ObservationImages.thumbnail(item.url, maxPixel: 160) { t[item.id] = img } }
-        thumbs = t
+        let instrument = instrument
+        // Listing and JPEG decoding happen off the main actor (ObservationLoading).
+        Task { @MainActor in
+            let result = await ObservationLoading.load(store, limit: 24, maxPixel: 160) { $0.instrument == instrument }
+            items = result.items; thumbs = result.thumbs
+            failure = result.failed ? "Local observations unavailable." : ""
+        }
     }
     private func choose(_ item: Observation?) {
-        selected = item; resetDisplay()
-        image = item.flatMap { ObservationImages.thumbnail($0.url, maxPixel: 1024) }
+        selected = item; resetDisplay(); image = nil
+        guard let item else { return }
+        Task { @MainActor in
+            let decoded = await ObservationLoading.image(item.url, maxPixel: 1024)
+            if selected?.id == item.id { image = decoded }  // ignore a stale decode after another selection
+        }
     }
 
     var body: some View {
@@ -306,9 +310,14 @@ struct InstrumentStudio: View {
     // MARK: Capture bar (camera layout)
 
     private func captureOriginal() {
+        let store = store, instrument = instrument
         camera.capture { data in
-            do { _ = try store.save(instrument: instrument, bytes: data); message = "Original saved to Laboratory."; refresh() }
-            catch { message = "Storage failed; original was not saved." }
+            // The fsync-backed save runs off the main actor; only the message and refresh return to it.
+            Task { @MainActor in
+                let saved = await Task.detached(priority: .userInitiated) { (try? store.save(instrument: instrument, bytes: data)) != nil }.value
+                message = saved ? "Original saved to Laboratory." : "Storage failed; original was not saved."
+                if saved { refresh() }
+            }
         }
     }
 

@@ -136,13 +136,15 @@ struct FocalEyeMark: View {
 struct BrandLockup: View {
     var markSize: CGFloat = 30
     var fontSize: CGFloat = 22
+    /// Follows Dynamic Type (capped at 1.6x so the lockup stays on one line in navigation bars).
+    @ScaledMetric(relativeTo: .title2) private var textScale: CGFloat = 1
     @Environment(\.colorScheme) var scheme
     var body: some View {
         let colors = BrandColors.resolve(scheme)
         HStack(spacing: 8) {
             FocalEyeMark(width: markSize * 1.5, height: markSize)
             (Text("Micro").fontWeight(.light) + Text("Astra").fontWeight(.bold))
-                .font(.system(size: fontSize)).kerning(0.5).foregroundColor(colors.text)
+                .font(.system(size: fontSize * min(textScale, 1.6))).kerning(0.5).foregroundColor(colors.text)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("MicroAstra")
@@ -392,6 +394,7 @@ struct LaunchSequenceView: View {
                     .frame(width: 300, height: 168)
                     .scaleEffect(1.12 - 0.12 * f.lens)
                     Spacer().frame(height: 28)
+                    // Fixed-size brand wordmark in the two-second launch animation (logotype); all app text scales.
                     (Text("Micro").fontWeight(.light) + Text("Astra").fontWeight(.bold))
                         .font(.system(size: 36)).kerning(1).foregroundColor(colors.text)
                         .scaleEffect(x: 1.04 - 0.04 * f.wordmark, y: 1)

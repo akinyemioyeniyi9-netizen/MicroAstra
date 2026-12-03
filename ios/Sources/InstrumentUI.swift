@@ -10,6 +10,23 @@ import ImageIO
 
 // MARK: - Thumbnails
 
+/// Lists stored originals and decodes thumbnails off the main actor; callers apply the result on the main actor.
+enum ObservationLoading {
+    struct Result { let items: [Observation]; let thumbs: [UUID: UIImage]; let failed: Bool }
+    static func load(_ store: ObservationStore, limit: Int, maxPixel: Int,
+                     where include: @escaping @Sendable (Observation) -> Bool = { _ in true }) async -> Result {
+        await Task.detached(priority: .userInitiated) { () -> Result in
+            guard let items = try? store.list().filter(include) else { return Result(items: [], thumbs: [:], failed: true) }
+            var thumbs: [UUID: UIImage] = [:]
+            for item in items.prefix(limit) { if let img = ObservationImages.thumbnail(item.url, maxPixel: maxPixel) { thumbs[item.id] = img } }
+            return Result(items: items, thumbs: thumbs, failed: false)
+        }.value
+    }
+    static func image(_ url: URL, maxPixel: Int) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) { () -> UIImage? in ObservationImages.thumbnail(url, maxPixel: maxPixel) }.value
+    }
+}
+
 enum ObservationImages {
     /// Downsampled, orientation-corrected preview of a stored original (never the original itself).
     static func thumbnail(_ url: URL, maxPixel: Int) -> UIImage? {
