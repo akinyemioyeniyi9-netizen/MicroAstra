@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(MicroAstraFoundation VERSION 0.1.0 LANGUAGES C CXX)
-add_library(microastra_core STATIC core/src/foundation.cpp)
+add_library(microastra_core STATIC core/src/foundation.cpp core/src/registration.cpp)
 target_include_directories(microastra_core PUBLIC core/include)
 target_compile_features(microastra_core PUBLIC cxx_std_20)
 set_target_properties(microastra_core PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_EXTENSIONS OFF)
@@ -28,6 +28,28 @@ if(BUILD_TESTING AND NOT ANDROID)
   add_test(NAME reference_comparison_contract COMMAND reference_comparison_test)
   add_executable(reference_comparison_benchmark core/tests/reference_comparison_benchmark.cpp)
   target_link_libraries(reference_comparison_benchmark PRIVATE microastra_core)
+endif()
+
+# B19 registration and aligned stacking behaviour tests.
+if(BUILD_TESTING AND NOT ANDROID)
+  add_executable(registration_test core/tests/registration_test.cpp)
+  target_link_libraries(registration_test PRIVATE microastra_core)
+  add_test(NAME registration_contract COMMAND registration_test)
+  # Shared build of the engine for the Python oracle parity test (ctypes); host only.
+  add_library(microastra_core_host SHARED core/src/foundation.cpp core/src/registration.cpp)
+  target_include_directories(microastra_core_host PUBLIC core/include)
+  target_compile_features(microastra_core_host PUBLIC cxx_std_20)
+  set_target_properties(microastra_core_host PROPERTIES CXX_EXTENSIONS OFF)
+endif()
+
+# Desktop build of the Android JNI bridge so JVM unit tests exercise the real binding.
+option(MICROASTRA_HOST_JNI "Build the JNI bridge for host JVM tests" OFF)
+if(MICROASTRA_HOST_JNI AND NOT ANDROID)
+  find_package(JNI REQUIRED)
+  add_library(microastra_jni_host SHARED android/app/src/main/cpp/bridge.cpp)
+  target_include_directories(microastra_jni_host PRIVATE ${JNI_INCLUDE_DIRS})
+  target_link_libraries(microastra_jni_host PRIVATE microastra_core)
+  target_compile_features(microastra_jni_host PRIVATE cxx_std_20)
 endif()
 
 # B10 host-only synthetic observability experiment; never linked into mobile.

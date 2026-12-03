@@ -1,14 +1,13 @@
+#include "engine_internal.h"
 #include "microastra.h"
-#include <atomic>
 #include <limits>
 #include <new>
-struct ma_context { std::atomic<bool> cancelled{false}; };
 extern "C" uint32_t ma_abi_version(void) { return MA_ABI_VERSION; }
 extern "C" ma_status ma_query_capabilities(uint32_t requested_abi, uint64_t *out_flags) {
     if (!out_flags) return MA_INVALID_ARGUMENT;
     *out_flags=0;
     if (requested_abi != MA_ABI_VERSION) return MA_UNSUPPORTED;
-    *out_flags=MA_CAP_REFERENCE_SUMMARY | MA_CAP_GRAY8 | MA_CAP_CPU;
+    *out_flags=MA_CAP_REFERENCE_SUMMARY | MA_CAP_GRAY8 | MA_CAP_CPU | MA_CAP_REGISTRATION | MA_CAP_ALIGNED_STACK;
     return MA_OK;
 }
 extern "C" ma_status ma_context_create(ma_context **out) {
@@ -55,7 +54,7 @@ extern "C" ma_status ma_reference_summary(ma_context *ctx,const ma_frame_v1 *f,m
 }
 
 extern "C" ma_status ma_reference_operation_status(uint32_t abi,uint32_t operation) {
-    return abi==MA_ABI_VERSION && operation==MA_REF_COMPARE_GRAY8 ? MA_OK : MA_UNSUPPORTED;
+    return abi==MA_ABI_VERSION && (operation==MA_REF_COMPARE_GRAY8 || operation==MA_REF_REGISTRATION) ? MA_OK : MA_UNSUPPORTED;
 }
 extern "C" ma_status ma_compare_gray8(ma_context *ctx,const ma_frame_v1 *a,const ma_frame_v1 *b,ma_comparison_v1 *out) {
     if (!out || out->struct_size<sizeof(ma_comparison_v1) || out->abi_version!=MA_ABI_VERSION)

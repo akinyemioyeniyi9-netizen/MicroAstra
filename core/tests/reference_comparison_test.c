@@ -6,7 +6,8 @@ int main(void){
     ma_context *ctx=NULL;
     CHECK(ma_context_create(&ctx)==MA_OK);
     CHECK(ma_reference_operation_status(1,MA_REF_COMPARE_GRAY8)==MA_OK);
-    for(uint32_t op=MA_REF_REGISTRATION;op<=MA_REF_ADAPTIVE_CAPTURE;op++)
+    CHECK(ma_reference_operation_status(1,MA_REF_REGISTRATION)==MA_OK);
+    for(uint32_t op=MA_REF_RAW_FUSION;op<=MA_REF_ADAPTIVE_CAPTURE;op++)
         CHECK(ma_reference_operation_status(1,op)==MA_UNSUPPORTED);
     CHECK(ma_reference_operation_status(2,MA_REF_COMPARE_GRAY8)==MA_UNSUPPORTED);
     CHECK(ma_reference_operation_status(1,999)==MA_UNSUPPORTED);
