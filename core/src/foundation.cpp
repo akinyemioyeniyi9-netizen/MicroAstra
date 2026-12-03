@@ -9,8 +9,16 @@ extern "C" ma_status ma_query_capabilities(uint32_t requested_abi, uint64_t *out
     if (!out_flags) return MA_INVALID_ARGUMENT;
     *out_flags = 0;
     if (requested_abi != MA_ABI_VERSION) return MA_UNSUPPORTED;
-    *out_flags = MA_CAP_REFERENCE_SUMMARY | MA_CAP_GRAY8 | MA_CAP_CPU | MA_CAP_REGISTRATION |
-                 MA_CAP_ALIGNED_STACK | MA_CAP_BURST_STACK;
+    // One capability per line so later bundles add a line, not a reflowed expression.
+    uint64_t flags = 0;
+    flags |= MA_CAP_REFERENCE_SUMMARY;
+    flags |= MA_CAP_GRAY8;
+    flags |= MA_CAP_CPU;
+    flags |= MA_CAP_REGISTRATION;
+    flags |= MA_CAP_ALIGNED_STACK;
+    flags |= MA_CAP_BURST_STACK;
+    flags |= MA_CAP_SCALE_CALIBRATION;
+    *out_flags = flags;
     return MA_OK;
 }
 extern "C" ma_status ma_context_create(ma_context **out) {
