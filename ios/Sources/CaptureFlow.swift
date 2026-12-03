@@ -593,15 +593,22 @@ enum SyntheticPreview {
             state = state &* 6364136223846793005 &+ 1442695040888963407
             return Int((state >> 33) % 200)
         }
-        func base(_ x: Int, _ y: Int) -> UInt8 {
-            var sum = 0
-            for j in -4...4 { for i in -4...4 {
-                sum += noise[min(max(y + 24 + j, 0), h + 47) * stride + min(max(x + 24 + i, 0), stride - 1)]
-            } }
-            return UInt8(min(max((sum / 81 - 100) * 8 + 128, 0), 255))
+        // Blurred noise computed once with a 20 px margin, then shifted copies are plain lookups.
+        let m = 20, bw = w + 2 * m, bh = h + 2 * m
+        var base = [UInt8](repeating: 0, count: bw * bh)
+        for y in 0..<bh {
+            for x in 0..<bw {
+                var sum = 0
+                for j in -4...4 { for i in -4...4 {
+                    sum += noise[min(max(y + 4 + j, 0), h + 47) * stride + min(max(x + 4 + i, 0), stride - 1)]
+                } }
+                base[y * bw + x] = UInt8(min(max((sum / 81 - 100) * 8 + 128, 0), 255))
+            }
         }
         let applied = [(0, 0), (6, -3), (-9, 5), (3, 11), (-2, -7), (12, 4), (-14, -10), (8, 15)]
-        let frames = applied.map { dx, dy in (0..<(w * h)).map { k in base(k % w - dx, k / w - dy) } }
+        let frames: [[UInt8]] = applied.map { shift in
+            (0..<(w * h)).map { k in base[(k / w - shift.1 + m) * bw + (k % w - shift.0 + m)] }
+        }
         let burst = EngineBridge.burstStack(frames, width: w, height: h)
         let ok = burst.status == EngineBridge.ok
         let status = StackSummary.statusName(burst.status)

@@ -96,15 +96,15 @@ public enum ResultProcessor {
             progress("Preparing frame \(i + 1) of \(frames.count)")
             return decodeUpright(jpeg, maxSide: Gray8.maxSide)
         }
-        let first = working.first ?? nil
-        let display = first == nil ? nil : decodeUpright(frames[0], maxSide: 2048)
+        let firstImage = working.first ?? nil
+        let display = firstImage == nil ? nil : decodeUpright(frames[0], maxSide: 2048)
         let grays: [[UInt8]] = working.compactMap { image in
-            guard let image, let first, image.width == first.width, image.height == first.height else { return nil }
+            guard let image, let reference = firstImage, image.width == reference.width, image.height == reference.height else { return nil }
             return gray(image)
         }
-        guard let first, grays.count == frames.count, first.width >= EngineBridge.burstMinSize, first.height >= EngineBridge.burstMinSize else {
+        guard let first = firstImage, grays.count == frames.count, first.width >= EngineBridge.burstMinSize, first.height >= EngineBridge.burstMinSize else {
             return Outcome(instrument: instrument, mode: mode, originals: frames, display: display, resultPNG: nil, shifts: nil,
-                           provenance: provenance("DECODE_FAILED", first?.width, first?.height, nil, nil, nil, nil),
+                           provenance: provenance("DECODE_FAILED", firstImage?.width, firstImage?.height, nil, nil, nil, nil),
                            message: "The frames could not be prepared for stacking. The originals are kept as captured.")
         }
         progress("Aligning and stacking on device")
