@@ -135,8 +135,3 @@ public final class ObservationStore {
         try FileManager.default.removeItem(at: parent.pathExtension == "result" ? parent : item.url)
     }
 }
-public enum CaptureGate {
-    public static func canOpen(validationEnabled: Bool, acknowledged: Bool, permissionGranted: Bool, available: Bool) -> Bool {
-        validationEnabled && acknowledged && permissionGranted && available
-    }
-}

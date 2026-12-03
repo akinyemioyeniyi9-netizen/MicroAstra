@@ -24,7 +24,14 @@ public struct FoundationView: View {
         #if DEBUG
         // Debug-only hooks so CI can capture each screen for visual evidence; compiled out of release builds.
         let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-microastra.previewRoute"), i + 1 < args.count { route = HomeRoute(rawValue: args[i + 1]) }
+        if let i = args.firstIndex(of: "-microastra.previewRoute"), i + 1 < args.count {
+            // Flow stages (simulator debug hooks in CaptureFlow.swift) open inside their instrument.
+            switch args[i + 1] {
+            case "SunSafety": route = .telescope
+            case "Camera", "Result": route = .microscope
+            default: route = HomeRoute(rawValue: args[i + 1])
+            }
+        }
         skip = args.contains("-microastra.skipLaunch") || route != nil
         if let i = args.firstIndex(of: "-microastra.launchFrameMs"), i + 1 < args.count { frame = Double(args[i + 1]) }
         #endif
@@ -42,8 +49,8 @@ public struct FoundationView: View {
                 HomeView { path.append($0) }
                     .navigationDestination(for: HomeRoute.self) { route in
                         switch route {
-                        case .microscope: InstrumentStudio(instrument: .microscope, store: store)
-                        case .telescope: InstrumentStudio(instrument: .telescope, store: store)
+                        case .microscope: InstrumentFlow(instrument: .microscope, store: store) { path = [.laboratory] }
+                        case .telescope: InstrumentFlow(instrument: .telescope, store: store) { path = [.laboratory] }
                         case .laboratory: GalleryView(store: store)
                         case .settings: SettingsView()
                         }
@@ -125,8 +132,8 @@ private struct HomeView: View {
                     // Side by side normally; stacked at accessibility text sizes so nothing truncates.
                     let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
                     layout {
-                        InstrumentCard(route: .microscope, subtitle: "Close-up viewer", open: open)
-                        InstrumentCard(route: .telescope, subtitle: "Distant viewer", open: open)
+                        InstrumentCard(route: .microscope, subtitle: "Close-up, phone camera only", open: open)
+                        InstrumentCard(route: .telescope, subtitle: "Distant subjects, night sky", open: open)
                     }
                     Button { open(.laboratory) } label: {
                         GlassPanel(corner: 18) {
@@ -135,7 +142,7 @@ private struct HomeView: View {
                                     .frame(width: 36, height: 36).background(Circle().fill(colors.cosmic.opacity(0.12)))
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Laboratory").font(.headline).foregroundColor(colors.text)
-                                    Text("Your saved originals, on this device").font(.footnote).foregroundColor(colors.secondaryText)
+                                    Text("Your saved results, on this device").font(.footnote).foregroundColor(colors.secondaryText)
                                 }
                                 Spacer()
                                 Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundColor(colors.secondaryText)
@@ -214,14 +221,18 @@ private struct SettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 SettingsGroup(title: "Privacy") {
                     SettingsRow(icon: "lock.shield", title: "Stays on this device", detail: "No account, upload or analytics.")
-                    SettingsRow(icon: "camera", title: "Camera", detail: captureValidationEnabled ? "Capture validation enabled." : "Restricted pending device and governance validation.") {
-                        StatusChip(text: captureValidationEnabled ? "Enabled" : "Restricted", tone: captureValidationEnabled ? .micro : .restricted,
+                    SettingsRow(icon: "camera", title: "Camera", detail: captureValidationEnabled ? "On in this development build for testing. Release builds keep it off."
+                                                                                       : "Off in this build. Release builds keep the camera off.") {
+                        StatusChip(text: captureValidationEnabled ? "On" : "Off", tone: captureValidationEnabled ? .micro : .restricted,
                                    systemImage: captureValidationEnabled ? nil : "lock.fill")
                     }
                 }
                 SettingsGroup(title: "Processing") {
                     SettingsRow(icon: "cpu", title: "Engine interface", detail: "Shared C++ engine on this device.") {
                         Text("v\(EngineBridge.abiVersion)").font(.system(.footnote, design: .monospaced)).foregroundColor(colors.secondaryText)
+                    }
+                    SettingsRow(icon: "square.stack.3d.up", title: "Stacking", detail: "Up to \(EngineBridge.maxFrames) frames aligned (translation only) and averaged on a grey working copy.") {
+                        StatusChip(text: "On", tone: .micro)
                     }
                     SettingsRow(icon: "wand.and.rays", title: "RAW, GPU and scientific processing", detail: "Not enabled.") {
                         StatusChip(text: "Off", tone: .restricted)
@@ -232,6 +243,12 @@ private struct SettingsView: View {
                 }
                 DetailCard(title: "Capture planning", systemImage: "camera.metering.matrix", summary: "Read-only lens, focus and exposure inventory") {
                     AdvancedControlsView()
+                }
+                DetailCard(title: "Microscopy research planning", systemImage: "list.bullet.clipboard", summary: "Notes and evidence checklist · analysis restricted") {
+                    AdvancedMicroscopyPanel(sourceId: nil, sourceAvailable: false)
+                }
+                DetailCard(title: "Astronomy research planner", systemImage: "moon.stars", summary: "Offline planning · no sky map") {
+                    AstronomyPlanningPanel()
                 }
                 SettingsGroup(title: "Accessibility") {
                     SettingsRow(icon: "textformat.size", title: "Appearance and text", detail: "Follows your system appearance, text size and VoiceOver.")
@@ -308,6 +325,7 @@ private struct GalleryView: View {
     @State private var failureMessage = ""
     @State private var filter = LaboratoryFilter.all
     @State private var selected: Observation?
+    @Environment(\.dynamicTypeSize) private var typeSize
     private func refresh() {
         // Listing and JPEG decoding happen off the main actor (ObservationLoading).
         Task { @MainActor in
@@ -323,8 +341,8 @@ private struct GalleryView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(visible.count) \(visible.count == 1 ? "original" : "originals")").font(.title2.weight(.semibold)).foregroundColor(colors.text)
-                        Text("Stored on this device · provenance unverified").font(.caption).foregroundColor(colors.secondaryText)
+                        Text("Saved results").font(.title2.weight(.semibold)).foregroundColor(colors.text).accessibilityAddTraits(.isHeader)
+                        Text("Stored on this device · originals kept with each result").font(.caption).foregroundColor(colors.secondaryText)
                     }
                     Spacer()
                     RoundIconButton(systemImage: "arrow.clockwise", label: "Refresh history") { refresh() }
@@ -334,18 +352,32 @@ private struct GalleryView: View {
                 if visible.isEmpty {
                     VStack(spacing: 12) {
                         FocalEyeMark(width: 120, height: 68).opacity(0.8).accessibilityHidden(true)
-                        Text("No observations in this filter").font(.headline).foregroundColor(colors.text)
-                        Text("Originals you capture in the Microscope or Telescope appear here.").font(.footnote).foregroundColor(colors.secondaryText).multilineTextAlignment(.center)
+                        Text("No saved results yet").font(.headline).foregroundColor(colors.text)
+                        Text("Results you save from the Microscope or Telescope appear here with their originals.").font(.footnote).foregroundColor(colors.secondaryText).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 40)
                 } else {
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    let columns = typeSize.isAccessibilitySize ? 2 : 3
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
                         ForEach(visible) { item in
                             Button { selected = item } label: { LabTile(item: item, thumb: thumbs[item.id]) }
                                 .buttonStyle(PressScaleStyle())
-                                .accessibilityLabel("\(item.instrument.rawValue) original, \(InstrumentFormat.date(item.createdMillis))")
+                                .accessibilityLabel("\(item.instrument.rawValue) \(LabTile.kind(item)), \(InstrumentFormat.date(item.createdMillis))")
                         }
                     }
+                }
+                GlassPanel(corner: 18) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "lock.shield").font(.body.weight(.semibold)).foregroundColor(colors.micro)
+                            .frame(width: 34, height: 34).background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(colors.micro.opacity(0.14)))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Private by default").font(.subheadline.weight(.semibold)).foregroundColor(colors.text)
+                            Text("No upload, no account, no analytics").font(.caption).foregroundColor(colors.secondaryText)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(14)
+                    .accessibilityElement(children: .combine)
                 }
                 DetailCard(title: "Restricted laboratory features", systemImage: "lock", summary: "Notebook, annotation, comparison, measurements, export") {
                     Text("Persistent notebook, spatial annotation, original-versus-processed comparison, measurement records, scientific reports, export and licensed reference downloads are restricted. No upload or telemetry introduced.")
@@ -368,29 +400,26 @@ private struct GalleryView: View {
 private struct LabTile: View {
     let item: Observation
     let thumb: UIImage?
-    @Environment(\.colorScheme) private var scheme
+    static func kind(_ item: Observation) -> String {
+        item.result != nil ? "stacked result" : item.originals.count > 1 ? "\(item.originals.count) originals" : "original"
+    }
     var body: some View {
-        let colors = BrandColors.resolve(scheme)
-        let accent = item.instrument == .microscope ? colors.micro : colors.cosmic
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack {
-                Color.black
-                if let thumb { Image(uiImage: thumb).resizable().scaledToFill() }
-                else { Image(systemName: "photo").foregroundColor(.white.opacity(0.6)) }
-            }
-            .frame(height: 128)
-            .clipped()
-            HStack(spacing: 6) {
-                Circle().fill(accent).frame(width: 6, height: 6)
-                Text(item.instrument.rawValue).font(.caption.weight(.semibold)).foregroundColor(colors.text)
+        ZStack(alignment: .bottom) {
+            Color.black
+            if let thumb { Image(uiImage: thumb).resizable().scaledToFill() }
+            else { Image(systemName: item.instrument == .microscope ? "circle.hexagongrid" : "sparkles").font(.title2).foregroundColor(.white.opacity(0.6)) }
+            HStack(spacing: 4) {
+                Text(item.instrument == .microscope ? "Micro" : "Tele").font(.caption2.weight(.semibold)).foregroundColor(.white)
                 Spacer(minLength: 0)
-                Text(InstrumentFormat.date(item.createdMillis)).font(.caption2).foregroundColor(colors.secondaryText).lineLimit(1)
+                if item.result != nil { Image(systemName: "square.stack.3d.up").font(.caption2.weight(.bold)).foregroundColor(.white) }
             }
-            .padding(10)
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(Color.black.opacity(0.6))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
-        .background(colors.dark ? colors.elevated : colors.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(colors.hairline, lineWidth: 1))
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
     }
 }
 
@@ -407,12 +436,13 @@ private struct LabDetail: View {
     @State private var failure = ""
     @State private var zoom = 1.0
     @State private var pan = CGSize.zero
+    @State private var provenance: String?
     var body: some View {
         let colors = BrandColors.resolve(scheme)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ObservationViewport(instrument: item.instrument, sourceBadge: "Local original · display only", synthetic: false, live: false,
+                    ObservationViewport(instrument: item.instrument, sourceBadge: item.result != nil ? "Stacked result · grey working copy" : "Local original · display only", synthetic: false, live: false,
                                         zoom: $zoom, pan: $pan, allowPan: item.instrument == .telescope,
                                         accessibilityText: "Saved \(item.instrument.rawValue.lowercased()) original, display preview") {
                         if let image { Image(uiImage: image).resizable().scaledToFit() }
@@ -422,6 +452,20 @@ private struct LabDetail: View {
                     HStack(spacing: 6) {
                         StatusChip(text: item.instrument.rawValue, tone: item.instrument == .microscope ? .micro : .cosmic)
                         StatusChip(text: InstrumentFormat.date(item.createdMillis))
+                    }
+                    if item.provenance != nil {
+                        GlassPanel(corner: 18) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(item.result != nil ? "Stacked result · \(item.originals.count) originals kept" : "\(item.originals.count) original\(item.originals.count == 1 ? "" : "s") kept · not stacked")
+                                    .font(.subheadline.weight(.semibold)).foregroundColor(colors.text)
+                                Text("Provenance record saved with the files (provenance.json).").font(.caption).foregroundColor(colors.secondaryText)
+                                if let provenance {
+                                    Text(provenance).font(.system(.caption2, design: .monospaced)).foregroundColor(colors.secondaryText).lineLimit(12).textSelection(.enabled)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                        }
                     }
                     DetailCard(title: "Scientific integrity", systemImage: "checkmark.seal", summary: "Local original · provenance unverified") {
                         ScientificIntegrityPanel(store: store, source: item)
@@ -450,26 +494,29 @@ private struct LabDetail: View {
                     }
                     if !failure.isEmpty { Text(failure).font(.footnote).foregroundColor(colors.secondaryText) }
                     Button(role: .destructive) { deleting = true } label: {
-                        Label("Delete original and metadata", systemImage: "trash").frame(maxWidth: .infinity, minHeight: 44)
+                        Label(item.provenance != nil ? "Delete result, originals and record" : "Delete original and metadata", systemImage: "trash")
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
                 }
                 .padding(16)
             }
             .brandScreenBackground()
-            .navigationTitle("Original")
+            .navigationTitle(item.result != nil ? "Result" : "Original")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .confirmationDialog("Delete observation?", isPresented: $deleting, titleVisibility: .visible) {
-                Button("Delete original and metadata", role: .destructive) {
+                Button(item.provenance != nil ? "Delete result, originals and record" : "Delete original and metadata", role: .destructive) {
                     do { try store.delete(id: item.id); dismiss() } catch { failure = "Deletion failed." }
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("The original and associated metadata will be deleted from local storage.") }
+            } message: { Text(item.provenance != nil ? "The result, every original frame and the provenance record will be deleted from this device."
+                                                     : "The original and associated metadata will be deleted from local storage.") }
         }
         .task(id: item.id) {
             image = await ObservationLoading.image(item.url, maxPixel: 1024)
             loaded = true
+            if let url = item.provenance { provenance = try? String(contentsOf: url, encoding: .utf8) }
         }
     }
 }
