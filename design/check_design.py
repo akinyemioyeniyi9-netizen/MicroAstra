@@ -152,24 +152,32 @@ def between(text, start, end):
     i = text.find(start)
     j = text.find(end, i + len(start)) if i >= 0 else -1
     return text[i:j] if i >= 0 and j > i else ""
-ios_studio = (root / "ios/Sources/InstrumentStudio.swift").read_text()
-cam_ios = between(ios_studio, "if cameraMode {", "} else {")
-check("viewer(" in cam_ios and "captureBar(" in cam_ios and "ScrollView" not in cam_ios and "CaptureLayout.mode(" in ios_studio,
-      "iOS instrument camera layout: preview and capture bar together, no scrolling")
-android_studio = (root / "android/app/src/main/java/com/microastra/foundation/InstrumentStudio.kt").read_text()
-cam_android = between(android_studio, "if (cameraMode) Modifier.padding", "return@Column")
-check("ObservationViewport(" in cam_android and "CaptureBar(" in cam_android and "verticalScroll" not in cam_android.split("else Modifier.verticalScroll")[1]
-      and "CaptureLayout.mode(" in android_studio, "Android instrument camera layout: preview and capture bar together, no scrolling")
+ios_flow = (root / "ios/Sources/CaptureFlow.swift").read_text()
+cam_ios = between(ios_flow, "private struct CameraScreen: View {", "struct CameraPreview")
+check("CameraPreview(" in cam_ios and "ShutterButton(" in cam_ios and "ScrollView" not in cam_ios and ".frame(height: CaptureLayout.bar)" in cam_ios,
+      "iOS instrument camera layout: preview and shutter bar together, no scrolling")
+android_flow = (root / "android/app/src/main/java/com/microastra/foundation/CaptureFlow.kt").read_text()
+cam_android = between(android_flow, "private fun CameraScreen(", "// MARK: Result")
+check("TextureView(" in cam_android and "ShutterButton(" in cam_android and "verticalScroll" not in cam_android and "CaptureLayout.BAR.dp" in cam_android,
+      "Android instrument camera layout: preview and shutter bar together, no scrolling")
+# Sun safety (mock-up 05): the Telescope camera starts only through the Sun check, which is reset for every session.
+for name, flow in (("iOS", ios_flow), ("Android", android_flow)):
+    check("CameraStartGate.needsSunCheck(instrument)" in flow and "CameraStartGate.canStart(instrument, sunConfirmed" in flow
+          and "sunConfirmed = true" in flow and "sunConfirmed = false" in flow, f"{name} Telescope camera starts only after the per-session Sun check")
 main_kt = (root / "android/app/src/main/java/com/microastra/foundation/MainActivity.kt").read_text()
-check("if(instrument)Modifier else Modifier.verticalScroll" in main_kt, "Android instrument screens are not wrapped in an outer scroll")
+check("InstrumentFlow(Instrument.valueOf(current)" in main_kt and "ScreenScaffold(current" in main_kt, "Android instrument screens are not wrapped in an outer scroll")
 lab = (root / "validation/b17/CameraLab.swift").read_text()
 cam_lab = between(lab, "private func cameraScreen(", "private var showManual")
 check("LivePreview(" in cam_lab and "captureBar(" in cam_lab and "ScrollView" not in cam_lab and "LabShutter(" in between(lab, "private func captureBar(", "private func manualPanel("),
       "Camera Lab camera layout: live preview and shutter together, no scrolling")
 hooks = between(lab, "private let preview: (layout: Bool, manual: Bool) = {", "}()")
 check("#if targetEnvironment(simulator)" in hooks and "return (false, false)" in hooks, "Camera Lab layout preview hook compiled out of device builds")
-check("#if DEBUG && targetEnvironment(simulator)" in between(ios_studio, "private let layoutPreview", "}()"), "iOS camera layout preview hook is simulator debug only")
-check('BuildConfig.DEBUG&&intent?.getBooleanExtra("microastra.cameraLayoutPreview"' in main_kt, "Android camera layout preview hook is debug only")
+check(between(ios_flow, "enum FlowPreview {", "struct InstrumentFlow").count("#if DEBUG && targetEnvironment(simulator)") == 2,
+      "iOS flow preview hooks are simulator debug only")
+check('BuildConfig.DEBUG&&intent?.getBooleanExtra("microastra.cameraLayoutPreview"' in main_kt
+      and 'if(BuildConfig.DEBUG) intent?.getStringExtra("microastra.previewRoute")' in main_kt, "Android flow preview hooks are debug only")
+check("Synthetic test pattern · not a capture" in ios_flow and "Synthetic test pattern · not a capture" in android_flow,
+      "Synthetic result preview is labelled on both platforms")
 
 if failures:
     sys.exit(f"{len(failures)} design check(s) failed")

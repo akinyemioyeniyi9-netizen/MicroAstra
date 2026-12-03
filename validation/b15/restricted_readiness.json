@@ -4,7 +4,16 @@
   "baseline_merge": "abfc11da12bfa4e8d18c897bdfe09e7f389259e2",
   "production_release_authorised": false,
   "distribution_authorised": false,
-  "camera_activation_authorised": false,
+  "camera_activation_authorised": true,
+  "camera_activation_record": {
+    "scope": "DEVELOPMENT_BUILDS_ONLY",
+    "authorised_by": "Sponsor",
+    "instruction_date": "2026-12-03",
+    "instruction": "Finish the app build in PR 25: live camera into the shared engine and a saved result on both phones.",
+    "effective_on": "Sponsor merge of the pull request that sets this flag",
+    "release_builds": "Camera stays off (Android release build type and iOS Release configuration).",
+    "safety": "Sun safety confirmation before every Telescope camera session; solar observation excluded."
+  },
   "scientific_activation_authorised": false,
   "final_stack_approved": false,
   "oem_disclosure_authorised": false,

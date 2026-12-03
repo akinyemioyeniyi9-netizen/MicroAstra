@@ -13,11 +13,12 @@ android {
         versionName = "0.2.0"
         externalNativeBuild { cmake { arguments += "-DBUILD_TESTING=OFF" } }
     }
-    // Camera validation switch, set per build type. Release must stay false until the
-    // B15 ledger authorises a production release; debug stays false until it authorises
-    // camera activation. Enforced by validation/b15/check_restricted_readiness.py.
+    // Camera switch, set per build type. Release must stay false until the B15 ledger
+    // authorises a production release. Debug is on because the ledger records the Sponsor's
+    // camera activation for development builds (B19, 3 Dec 2026). Enforced by
+    // validation/b15/check_restricted_readiness.py.
     buildTypes {
-        getByName("debug") { buildConfigField("boolean", "CAPTURE_VALIDATION_ENABLED", "false") }
+        getByName("debug") { buildConfigField("boolean", "CAPTURE_VALIDATION_ENABLED", "true") }
         getByName("release") { buildConfigField("boolean", "CAPTURE_VALIDATION_ENABLED", "false") }
     }
     lint {

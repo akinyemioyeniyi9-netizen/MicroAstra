@@ -5,7 +5,9 @@ What it blocks:
     approval (all must stay false; there is no supported path to true yet);
   * a release build that could open the camera (Android release build type and iOS
     Release configuration must keep the switch off);
-  * a development build that opens the camera before camera_activation_authorised;
+  * a development build that opens the camera before camera_activation_authorised, and an
+    authorisation without a camera_activation_record limited to development builds (B19: the
+    Sponsor's 3 Dec 2026 instruction, effective only when the Sponsor merges it);
   * scientific claims: no scientific target may be recorded as PASS while
     scientific_activation_authorised is false;
   * unevidenced results: every recorded PASS/FAIL needs device, build and evidence
@@ -42,6 +44,7 @@ REVIEWS = {
 }
 CANDIDATES = {"Android": "DEBUG_APK", "iOS": "UNSIGNED_SIMULATOR_APP"}
 PHYSICAL = ("NOT_TESTED", "PARTIAL")
+CAMERA_RECORD_KEYS = {"scope", "authorised_by", "instruction_date", "instruction", "effective_on", "release_builds", "safety"}
 
 
 def require(condition, message):
@@ -100,6 +103,16 @@ def validate(policy, baseline, device_results, android, ios):
         require(all(r["status"] != "PASS" for r in baseline["results"]),
                 "Scientific target recorded as PASS without scientific activation")
 
+    if policy["camera_activation_authorised"]:
+        record = policy.get("camera_activation_record")
+        require(isinstance(record, dict) and set(record) == CAMERA_RECORD_KEYS and
+                record["scope"] == "DEVELOPMENT_BUILDS_ONLY" and record["authorised_by"] == "Sponsor" and
+                re.fullmatch(r"\d{4}-\d{2}-\d{2}", record["instruction_date"]) and
+                all(isinstance(v, str) and v.strip() for v in record.values()),
+                "Camera activation needs a Sponsor record limited to development builds")
+    else:
+        require("camera_activation_record" not in policy, "Camera activation record without authorisation")
+
     for platform, switches in (("Android", android), ("iOS", ios)):
         require(switches["release"] is False, f"{platform} release build can open the camera")
         if not policy["camera_activation_authorised"]:
@@ -120,8 +133,11 @@ def load():
 
 def main():
     validate(*load())
+    policy = load()[0]
     print("Release gate verified: no release, distribution or spend; release builds keep the camera off;")
     print("development camera only with authorisation; recorded device results carry evidence.")
+    if policy["camera_activation_authorised"]:
+        print("Development-build camera ON under the Sponsor record of " + policy["camera_activation_record"]["instruction_date"] + ".")
     print("Source/ledger checks only; no device, licensing, regulatory, security or distribution acceptance.")
 
 

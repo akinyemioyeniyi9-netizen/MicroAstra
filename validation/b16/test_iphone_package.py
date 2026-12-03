@@ -3,6 +3,7 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from iphone_package import PREFIX, inspect_ipa
 
@@ -28,15 +29,20 @@ class PackageTests(unittest.TestCase):
     def test_device(self):
         self.write()
         self.assertEqual(inspect_ipa(self.path)["installation"], "NOT_TESTED")
-    def test_camera_switch_must_be_off(self):
-        for value in ("YES", None, "$(MA_CAPTURE_VALIDATION_ENABLED)"):
-            if value is None:
-                self.info.pop("MACaptureValidationEnabled")
-            else:
-                self.info["MACaptureValidationEnabled"] = value
-            self.write()
-            with self.assertRaises(ValueError):
-                inspect_ipa(self.path)
+    def test_camera_switch_needs_authorisation(self):
+        # Without the Sponsor record only NO is accepted; with it, YES is too. Missing or unresolved values never pass.
+        for authorised, allowed in ((False, ("NO",)), (True, ("NO", "YES"))):
+            with mock.patch("iphone_package.camera_authorised", return_value=authorised):
+                for value in ("YES", "NO", None, "$(MA_CAPTURE_VALIDATION_ENABLED)"):
+                    self.info.pop("MACaptureValidationEnabled", None)
+                    if value is not None:
+                        self.info["MACaptureValidationEnabled"] = value
+                    self.write()
+                    if value in allowed:
+                        self.assertEqual(inspect_ipa(self.path)["camera_switch"], value)
+                    else:
+                        with self.assertRaises(ValueError):
+                            inspect_ipa(self.path)
     def test_simulator(self):
         self.write(macho(platform=7))
         with self.assertRaises(ValueError):
