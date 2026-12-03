@@ -9,6 +9,9 @@ public enum EngineBridge {
     public static let ambiguous: UInt32 = 7
     public static let maxRadius = 4
     public static let maxFrames = 8
+    /// Burst stack geometry from core/include/microastra.h (MA_BURST_BORDER, MA_BURST_MIN_SIZE).
+    public static let burstBorder = 20
+    public static let burstMinSize = 64
 
     public static var abiVersion: UInt32 { ma_abi_version() }
     public static var capabilityFlags: UInt64 {
@@ -96,6 +99,46 @@ public enum EngineBridge {
             let shifts = (0..<frames.count).map { [Int(dx[$0]), Int(dy[$0])] }
             return Stack(status: status, width: Int(info.width), height: Int(info.height), shifts: shifts,
                          failedFrame: Int(info.failed_frame), pixels: status == ok ? output : nil)
+        } ?? invalid
+    }
+
+    /// Result of the two-level burst stack; shifts are total shifts in input pixels.
+    public struct Burst: Equatable {
+        public let status: UInt32
+        public let width: Int
+        public let height: Int
+        public let shifts: [[Int]]
+        public let failedFrame: Int
+        public let coarseAmbiguousMask: Int
+        public let pixels: [UInt8]?
+    }
+
+    public static func burstStack(_ frames: [[UInt8]], width: Int, height: Int) -> Burst {
+        let invalid = Burst(status: invalidArgument, width: 0, height: 0, shifts: [], failedFrame: 0,
+                            coarseAmbiguousMask: 0, pixels: nil)
+        guard (2...maxFrames).contains(frames.count), width >= burstMinSize, height >= burstMinSize else { return invalid }
+        let outWidth = width - 2 * burstBorder, outHeight = height - 2 * burstBorder
+        return withFrames(frames, width: width, height: height) { views -> Burst in
+            var info = ma_burst_v1()
+            info.struct_size = UInt32(MemoryLayout<ma_burst_v1>.size)
+            info.abi_version = ma_abi_version()
+            var output = [UInt8](repeating: 0, count: outWidth * outHeight)
+            let status: UInt32 = views.withUnsafeBufferPointer { viewBuffer -> UInt32 in
+                var pointers: [UnsafePointer<ma_frame_v1>?] = (0..<views.count).map { viewBuffer.baseAddress! + $0 }
+                return output.withUnsafeMutableBufferPointer { out -> UInt32 in
+                    pointers.withUnsafeMutableBufferPointer { p -> UInt32 in
+                        withContext {
+                            ma_burst_stack_gray8($0, p.baseAddress, UInt32(views.count), out.baseAddress, out.count, &info)
+                        } ?? invalidArgument
+                    }
+                }
+            }
+            let dx = withUnsafeBytes(of: info.dx) { Array($0.bindMemory(to: Int32.self)) }
+            let dy = withUnsafeBytes(of: info.dy) { Array($0.bindMemory(to: Int32.self)) }
+            let shifts = (0..<frames.count).map { [Int(dx[$0]), Int(dy[$0])] }
+            return Burst(status: status, width: Int(info.width), height: Int(info.height), shifts: shifts,
+                         failedFrame: Int(info.failed_frame), coarseAmbiguousMask: Int(info.coarse_ambiguous_mask),
+                         pixels: status == ok ? output : nil)
         } ?? invalid
     }
 }

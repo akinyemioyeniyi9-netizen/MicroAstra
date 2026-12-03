@@ -123,3 +123,53 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_microastra_foundation_EngineBrid
     if (array) env->SetIntArrayRegion(array, 0, static_cast<jsize>(result.size()), result.data());
     return array;
 }
+
+// Two-level burst stack. Writes the stacked image into `output`; returns {status, width, height, failedFrame,
+// coarseAmbiguousMask, dx0, dy0, dx1, dy1, ...}.
+extern "C" JNIEXPORT jintArray JNICALL Java_com_microastra_foundation_EngineBridge_nativeBurstStack(
+    JNIEnv *env, jobject, jobjectArray frames, jint width, jint height, jbyteArray output) {
+    const jsize count = frames ? env->GetArrayLength(frames) : 0;
+    std::vector<jint> result(5 + 2 * MA_STACK_MAX_FRAMES, 0);
+    result[0] = MA_INVALID_ARGUMENT;
+    std::vector<std::vector<uint8_t>> pixels;
+    bool ok = output && count >= 2 && count <= static_cast<jsize>(MA_STACK_MAX_FRAMES);
+    for (jsize i = 0; ok && i < count; ++i) {
+        auto *array = static_cast<jbyteArray>(env->GetObjectArrayElement(frames, i));
+        pixels.emplace_back();
+        ok = copy_frame(env, array, width, height, pixels.back());
+        if (array) env->DeleteLocalRef(array);
+    }
+    if (ok) {
+        Context context;
+        std::vector<ma_frame_v1> views;
+        std::vector<const ma_frame_v1 *> pointers;
+        views.reserve(pixels.size());
+        for (const auto &p : pixels)
+            views.push_back(frame(p, width, height));
+        for (const auto &v : views)
+            pointers.push_back(&v);
+        std::vector<uint8_t> stacked(static_cast<size_t>(env->GetArrayLength(output)));
+        ma_burst_v1 info{};
+        info.struct_size = sizeof info;
+        info.abi_version = MA_ABI_VERSION;
+        result[0] = context.ctx ? static_cast<jint>(ma_burst_stack_gray8(
+                                      context.ctx, pointers.data(), static_cast<uint32_t>(count),
+                                      stacked.data(), stacked.size(), &info))
+                                : MA_OUT_OF_MEMORY;
+        result[1] = static_cast<jint>(info.width);
+        result[2] = static_cast<jint>(info.height);
+        result[3] = static_cast<jint>(info.failed_frame);
+        result[4] = static_cast<jint>(info.coarse_ambiguous_mask);
+        for (uint32_t i = 0; i < MA_STACK_MAX_FRAMES; ++i) {
+            result[5 + 2 * i] = info.dx[i];
+            result[6 + 2 * i] = info.dy[i];
+        }
+        if (result[0] == MA_OK)
+            env->SetByteArrayRegion(output, 0, static_cast<jsize>(stacked.size()),
+                                    reinterpret_cast<const jbyte *>(stacked.data()));
+    }
+    if (env->ExceptionCheck()) return nullptr;
+    jintArray array = env->NewIntArray(static_cast<jsize>(result.size()));
+    if (array) env->SetIntArrayRegion(array, 0, static_cast<jsize>(result.size()), result.data());
+    return array;
+}

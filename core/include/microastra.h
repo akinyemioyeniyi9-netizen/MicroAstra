@@ -11,6 +11,7 @@ extern "C" {
 #define MA_CAP_CPU UINT64_C(4)
 #define MA_CAP_REGISTRATION UINT64_C(8)
 #define MA_CAP_ALIGNED_STACK UINT64_C(16)
+#define MA_CAP_BURST_STACK UINT64_C(32)
 #define MA_FORMAT_GRAY8 1u
 #define MA_COLOUR_UNSPECIFIED 0u
 #define MA_COLOUR_LINEAR_GRAY 1u
@@ -106,6 +107,28 @@ typedef struct {
 ma_status ma_aligned_stack_gray8(ma_context *ctx, const ma_frame_v1 *const *frames, uint32_t count,
                                  uint32_t radius, uint8_t *out_pixels, size_t out_capacity,
                                  ma_stack_v1 *info);
+/* B19 burst stacking for handheld phone bursts: two-level (coarse-to-fine) integer translation.
+ * Level 1: each frame is reduced by a 4x4 box mean (rounded half up) and registered to frame 0
+ * with radius 4, so shifts up to 16 input pixels are found; an ambiguous coarse match counts as
+ * no shift and is reported in coarse_ambiguous_mask. Level 2: frames are cropped by the coarse
+ * shift (MA_BURST_MARGIN on every side of the reference) and passed to ma_aligned_stack_gray8
+ * with radius 4. Output is width-2*(MA_BURST_MARGIN+4) by height-2*(MA_BURST_MARGIN+4).
+ * Translation only: no rotation, no sub-pixel estimate, no colour, no calibration. Engineering
+ * output, not a measurement. Frames must be at least MA_BURST_MIN_SIZE on each side. */
+#define MA_BURST_FACTOR 4u
+#define MA_BURST_MARGIN 16u
+#define MA_BURST_BORDER 20u
+#define MA_BURST_MIN_SIZE 64u
+typedef struct {
+    uint32_t struct_size, abi_version;
+    uint32_t frame_count, width, height;                                    /* output geometry */
+    int32_t dx[MA_STACK_MAX_FRAMES], dy[MA_STACK_MAX_FRAMES];               /* total shift, input pixels */
+    int32_t coarse_dx[MA_STACK_MAX_FRAMES], coarse_dy[MA_STACK_MAX_FRAMES]; /* level-1 part */
+    uint32_t coarse_ambiguous_mask; /* bit i: frame i had no unambiguous coarse match */
+    uint32_t failed_frame;          /* frame that could not be registered at level 2 */
+} ma_burst_v1;
+ma_status ma_burst_stack_gray8(ma_context *ctx, const ma_frame_v1 *const *frames, uint32_t count,
+                               uint8_t *out_pixels, size_t out_capacity, ma_burst_v1 *info);
 #ifdef __cplusplus
 }
 #endif

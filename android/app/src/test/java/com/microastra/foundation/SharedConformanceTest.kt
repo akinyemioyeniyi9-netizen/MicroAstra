@@ -169,7 +169,7 @@ class SharedConformanceTest {
             assertFalse("CI must provide MICROASTRA_HOST_JNI (desktop build of the JNI bridge)", required)
             assumeTrue("Host JNI engine not provided", false)
         }
-        assertEquals(31L, EngineBridge.flags())
+        assertEquals(63L, EngineBridge.flags())
         load("engine_registration.json").getJSONArray("cases").objects().forEach { c ->
             val name = c.getString("name")
             val width = c.getInt("width")
@@ -191,5 +191,33 @@ class SharedConformanceTest {
             }
         }
         assertEquals(EngineBridge.INVALID_ARGUMENT, EngineBridge.register(ByteArray(2), ByteArray(2), 1, 2, 1).status)
+    }
+
+    /** Two-level burst stack through the real JNI bridge matches the Python oracle. */
+    @Test fun engineBurstFixture() {
+        val required = System.getProperty("microastra.require.jni").orEmpty().isNotEmpty()
+        if (!EngineBridge.available) {
+            assertFalse("CI must provide MICROASTRA_HOST_JNI (desktop build of the JNI bridge)", required)
+            assumeTrue("Host JNI engine not provided", false)
+        }
+        load("engine_burst.json").getJSONArray("cases").objects().forEach { c ->
+            val name = c.getString("name")
+            val width = c.getInt("width")
+            val height = c.getInt("height")
+            val frames = c.getJSONArray("frames_hex").strings().map { hex -> ByteArray(hex.length / 2) { hex.substring(2 * it, 2 * it + 2).toInt(16).toByte() } }
+            val burst = EngineBridge.burstStack(frames, width, height)
+            if (c.getString("expected_status") == "OK") {
+                assertEquals(name, EngineBridge.OK, burst.status)
+                assertEquals(name, c.getJSONArray("expected_shifts").arrays().map { it.getInt(0) to it.getInt(1) }, burst.shifts)
+                assertEquals(name, c.getInt("expected_width"), burst.width)
+                assertEquals(name, c.getInt("expected_height"), burst.height)
+                val digest = MessageDigest.getInstance("SHA-256").digest(burst.pixels!!).joinToString("") { "%02x".format(it) }
+                assertEquals(name, c.getString("expected_stack_sha256"), digest)
+            } else {
+                assertEquals(name, EngineBridge.AMBIGUOUS, burst.status)
+                assertNull(name, burst.pixels)
+            }
+        }
+        assertEquals(EngineBridge.INVALID_ARGUMENT, EngineBridge.burstStack(listOf(ByteArray(4), ByteArray(4)), 2, 2).status)
     }
 }

@@ -201,6 +201,39 @@ final class SharedConformanceTests: XCTestCase {
             }
         }
     }
+
+    /// Two-level burst stack through the Swift binding matches the Python oracle.
+    func testEngineBurstFixture() throws {
+        let f = try load("engine_burst.json")
+        for c in f["cases"] as! [[String: Any]] {
+            let name = c["name"] as! String
+            let width = c["width"] as! Int, height = c["height"] as! Int
+            let frames = (c["frames_hex"] as! [String]).map(Self.bytes)
+            let burst = EngineBridge.burstStack(frames, width: width, height: height)
+            if c["expected_status"] as! String == "OK" {
+                XCTAssertEqual(burst.status, EngineBridge.ok, name)
+                XCTAssertEqual(burst.shifts, c["expected_shifts"] as? [[Int]], name)
+                XCTAssertEqual(burst.width, c["expected_width"] as? Int, name)
+                XCTAssertEqual(burst.height, c["expected_height"] as? Int, name)
+                XCTAssertEqual(SHA256Hex.of(burst.pixels ?? []), c["expected_stack_sha256"] as? String, name)
+            } else {
+                XCTAssertEqual(burst.status, EngineBridge.ambiguous, name)
+                XCTAssertNil(burst.pixels, name)
+            }
+        }
+        XCTAssertEqual(EngineBridge.burstStack([[0, 0, 0, 0], [0, 0, 0, 0]], width: 2, height: 2).status, EngineBridge.invalidArgument)
+    }
+
+    private static func bytes(_ hex: String) -> [UInt8] {
+        var bytes: [UInt8] = []
+        var index = hex.startIndex
+        while index < hex.endIndex {
+            let next = hex.index(index, offsetBy: 2)
+            bytes.append(UInt8(hex[index..<next], radix: 16)!)
+            index = next
+        }
+        return bytes
+    }
 }
 
 private enum SHA256Hex {

@@ -49,6 +49,39 @@ ma_frame_v1 frame(const std::vector<uint8_t> &px, uint32_t w, uint32_t h) {
                        px.data(),           MA_TIMESTAMP_UNKNOWN,  0};
 }
 
+// Non-periodic texture at several scales (blurred noise plus fine noise), so a 4x reduction keeps
+// structure without aliasing the way a short-period checker would. Not optics.
+std::vector<uint8_t> blotches(uint32_t w, uint32_t h, uint32_t seed) {
+    std::vector<uint8_t> noise(static_cast<size_t>(w) * h);
+    uint32_t state = seed * 2654435761u + 1u;
+    for (auto &v : noise) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        v = static_cast<uint8_t>(state % 200u);
+    }
+    std::vector<uint32_t> blur(noise.size());
+    const int r = 4;
+    for (int y = 0; y < static_cast<int>(h); ++y)
+        for (int x = 0; x < static_cast<int>(w); ++x) {
+            uint32_t sum = 0, n = 0;
+            for (int j = -r; j <= r; ++j)
+                for (int i = -r; i <= r; ++i) {
+                    const int sx = x + i, sy = y + j;
+                    if (sx < 0 || sy < 0 || sx >= static_cast<int>(w) || sy >= static_cast<int>(h)) continue;
+                    sum += noise[static_cast<size_t>(sy) * w + sx];
+                    ++n;
+                }
+            blur[static_cast<size_t>(y) * w + x] = sum / n;
+        }
+    std::vector<uint8_t> out(noise.size());
+    for (size_t k = 0; k < out.size(); ++k) {
+        const int v = (static_cast<int>(blur[k]) - 100) * 8 + 128 + (noise[k] % 16) - 8;
+        out[k] = static_cast<uint8_t>(v < 0 ? 0 : v > 255 ? 255 : v);
+    }
+    return out;
+}
+
 }  // namespace
 
 int main() {
@@ -154,6 +187,71 @@ int main() {
         const auto fs = frame(shared, w, h);
         const ma_frame_v1 *overlap[] = {&fs, &fa};
         CHECK(ma_aligned_stack_gray8(ctx, overlap, 2, r, shared.data(), shared.size(), &info) ==
+              MA_INVALID_ARGUMENT);
+    }
+
+    // Burst stack: shifts beyond the single-level radius are found coarse-to-fine.
+    {
+        const uint32_t bw = 128, bh = 112;
+        const auto base = blotches(bw, bh, 19);
+        const int applied[][2] = {{0, 0}, {9, -6}, {-13, 10}, {16, 15}, {-3, -18}};
+        std::vector<std::vector<uint8_t>> px;
+        for (const auto &a : applied)
+            px.push_back(shifted(base, bw, bh, a[0], a[1]));
+        std::vector<ma_frame_v1> fr;
+        for (const auto &p : px)
+            fr.push_back(frame(p, bw, bh));
+        std::vector<const ma_frame_v1 *> ptrs;
+        for (const auto &f : fr)
+            ptrs.push_back(&f);
+        const uint32_t ow = bw - 2 * MA_BURST_BORDER, oh = bh - 2 * MA_BURST_BORDER;
+        std::vector<uint8_t> stacked(static_cast<size_t>(ow) * oh, 0);
+        ma_burst_v1 info{};
+        info.struct_size = sizeof info;
+        info.abi_version = MA_ABI_VERSION;
+        const ma_status bs = ma_burst_stack_gray8(ctx, ptrs.data(), 5, stacked.data(), stacked.size(), &info);
+        if (bs != MA_OK) std::fprintf(stderr, "burst status %u frame %u\n", bs, info.failed_frame);
+        CHECK(bs == MA_OK);
+        CHECK(info.frame_count == 5 && info.width == ow && info.height == oh);
+        for (int i = 0; i < 5; ++i) {
+            CHECK(info.dx[i] == applied[i][0] && info.dy[i] == applied[i][1]);
+            CHECK(info.coarse_dx[i] % 4 == 0 && info.coarse_dy[i] % 4 == 0);
+        }
+        // Identical content under the recovered shifts stacks back to the reference interior.
+        for (uint32_t y = 0; y < oh; ++y)
+            for (uint32_t x = 0; x < ow; ++x)
+                CHECK(stacked[static_cast<size_t>(y) * ow + x] ==
+                      base[static_cast<size_t>(y + MA_BURST_BORDER) * bw + x + MA_BURST_BORDER]);
+
+        // Too small, too few frames, small buffer and bad output struct are rejected.
+        CHECK(ma_burst_stack_gray8(ctx, ptrs.data(), 5, stacked.data(), stacked.size() - 1, &info) ==
+              MA_BUFFER_TOO_SMALL);
+        CHECK(ma_burst_stack_gray8(ctx, ptrs.data(), 1, stacked.data(), stacked.size(), &info) ==
+              MA_INVALID_ARGUMENT);
+        CHECK(info.frame_count == 0 && info.dx[1] == 0);
+        const std::vector<uint8_t> small(static_cast<size_t>(60) * 60, 7);
+        const auto fsmall = frame(small, 60, 60);
+        const ma_frame_v1 *smalls[] = {&fsmall, &fsmall};
+        CHECK(ma_burst_stack_gray8(ctx, smalls, 2, stacked.data(), stacked.size(), &info) ==
+              MA_INVALID_ARGUMENT);
+        ma_burst_v1 bad{};
+        bad.struct_size = sizeof bad;
+        bad.abi_version = 2;
+        CHECK(ma_burst_stack_gray8(ctx, ptrs.data(), 2, stacked.data(), stacked.size(), &bad) ==
+              MA_INVALID_ARGUMENT);
+
+        // A featureless burst cannot be aligned: reported, never silently stacked.
+        const std::vector<uint8_t> flat(static_cast<size_t>(bw) * bh, 128);
+        const auto ff = frame(flat, bw, bh);
+        const ma_frame_v1 *flats[] = {&ff, &ff, &ff};
+        CHECK(ma_burst_stack_gray8(ctx, flats, 3, stacked.data(), stacked.size(), &info) == MA_AMBIGUOUS);
+        CHECK(info.failed_frame == 1 && info.frame_count == 0);
+
+        // Output overlapping an input is rejected.
+        std::vector<uint8_t> shared = base;
+        const auto fs = frame(shared, bw, bh);
+        const ma_frame_v1 *overlap[] = {&fs, &fr[1]};
+        CHECK(ma_burst_stack_gray8(ctx, overlap, 2, shared.data(), shared.size(), &info) ==
               MA_INVALID_ARGUMENT);
     }
 
