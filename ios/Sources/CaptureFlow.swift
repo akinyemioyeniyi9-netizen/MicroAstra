@@ -130,7 +130,11 @@ struct InstrumentFlow: View {
                              analyse: { tool = $0; stage = .analyse })
             case .analyse:
                 if let o = outcome, let image = o.analysis {
-                    AnalysisScreen(tool: tool, accent: accent, image: image, geometry: o.geometry, calibrations: calibrations)
+                    if tool == .count {
+                        CountScreen(accent: accent, image: image, geometry: o.geometry, calibrations: calibrations)
+                    } else {
+                        AnalysisScreen(tool: tool, accent: accent, image: image, geometry: o.geometry, calibrations: calibrations)
+                    }
                 } else {
                     Color.clear.onAppear { stage = .result }
                 }

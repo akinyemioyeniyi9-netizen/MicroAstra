@@ -46,6 +46,7 @@ import kotlin.math.hypot
 enum class AnalysisTool(val title: String) {
     CALIBRATE("Calibrate scale"),
     MEASURE("Measure length"),
+    COUNT("Count objects"),
 }
 
 /** Known-pitch targets the user can photograph. Pitch tolerance assumed 1 % (typical printed ruler or stage micrometer). */
@@ -200,6 +201,7 @@ fun AnalysisScreen(
                                 style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
                             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = colors.text)
                         }
+                        AnalysisTool.COUNT -> Unit // shown by CountScreen
                         AnalysisTool.MEASURE -> {
                             val cal = applicable
                             if (cal == null) {
@@ -250,6 +252,101 @@ fun AnalysisScreen(
                     enabled = canSave, colors = ButtonDefaults.buttonColors(containerColor = accent), shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.weight(1.4f).heightIn(min = 52.dp),
                 ) { Text("Save calibration", fontWeight = FontWeight.SemiBold) }
+            }
+        }
+    }
+}
+
+
+/**
+ * B22: count resolved objects on the grey working image with the shared engine. Markers show what was counted, what
+ * may be touching objects, and what was left out (too small, or cut by the edge). The engine abstains when objects do
+ * not separate from the background. Counting is of image regions, not identification (Gate R7-05).
+ */
+@Composable
+fun CountScreen(
+    accent: Color,
+    image: AnalysisImage,
+    geometry: ScaleMeasurement.Geometry?,
+    calibrations: CalibrationStore,
+    onBack: () -> Unit,
+) {
+    val colors = LocalBrandColors.current
+    val scope = rememberCoroutineScope()
+    val bitmap = remember(image) { grayBitmap(image) }
+    var polarity by remember { mutableIntStateOf(CountingBridge.POLARITY_AUTO) }
+    var count by remember(image) { mutableStateOf<CountingBridge.Count?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val applicable = remember(geometry) { geometry?.let { calibrations.applicable(it) } }
+    val clumpColor = Color(0xFFF59E0B)
+
+    fun run() {
+        busy = true
+        scope.launch {
+            count = withContext(Dispatchers.Default) { CountingBridge.count(image.pixels, image.width, image.height, polarity) }
+            busy = false
+        }
+    }
+    LaunchedEffect(image, polarity) { run() }
+
+    Column(Modifier.fillMaxSize().safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundIconButton(Glyph.BACK, "Back", true, onBack)
+            Text(AnalysisTool.COUNT.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.text,
+                modifier = Modifier.weight(1f).padding(start = 8.dp).semantics { heading() })
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val c = count
+            Box(
+                Modifier.fillMaxWidth().aspectRatio(image.width.toFloat() / image.height).clip(RoundedCornerShape(16.dp)).background(Color.Black)
+                    .border(1.dp, accent.copy(alpha = .5f), RoundedCornerShape(16.dp))
+                    .semantics {
+                        contentDescription = if (c == null || c.status != EngineBridge.OK) "Grey working image, no count markers"
+                        else "Grey working image with ${c.objects.size} markers: rings for counted objects, amber rings for possible touching objects, small grey dots for objects left out"
+                    },
+            ) {
+                Image(bitmap.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                if (c != null && c.status == EngineBridge.OK) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val sx = size.width / image.width
+                        val sy = size.height / image.height
+                        c.objects.forEach { o ->
+                            val p = Offset((o.cx * sx).toFloat(), (o.cy * sy).toFloat())
+                            val r = (kotlin.math.sqrt(o.areaPx / Math.PI) * sx).toFloat().coerceIn(4f, 60f) + 3f
+                            when {
+                                o.flags and CountingBridge.COUNTED != 0 -> {
+                                    val tint = if (o.flags and CountingBridge.CLUMP != 0) clumpColor else accent
+                                    drawCircle(Color.Black.copy(alpha = .6f), r, p, style = Stroke(4f))
+                                    drawCircle(tint, r, p, style = Stroke(2f))
+                                }
+                                else -> drawCircle(Color.Gray.copy(alpha = .9f), 3f, p)
+                            }
+                        }
+                    }
+                }
+            }
+            InstrumentSegments(
+                listOf(CountingBridge.POLARITY_AUTO to "Auto", CountingBridge.POLARITY_DARK to "Dark objects", CountingBridge.POLARITY_BRIGHT to "Bright objects"),
+                polarity, accent,
+            ) { if (!busy) polarity = it }
+            GlassPanel(Modifier.fillMaxWidth(), corner = 18.dp) {
+                Column(Modifier.padding(14.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        when {
+                            busy || c == null -> "Counting on device…"
+                            else -> CountingBridge.summary(c.status, c.countLow, c.countHigh, c.clumps, c.unresolved, c.edge, c.medianAreaPx, applicable?.umPerPx)
+                        },
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.text,
+                    )
+                    if (c != null && c.status == EngineBridge.OK && c.objectsTotal > c.objects.size) {
+                        Text("Showing ${c.objects.size} of ${c.objectsTotal} markers.", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                    }
+                    if (applicable == null) {
+                        Text("Sizes are shown only when a scale calibration applies to this image.", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                    }
+                    Text("Counts separated image regions; it does not identify what they are. Not for medical or diagnostic use. Unvalidated until checked on this phone.",
+                        style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                }
             }
         }
     }
