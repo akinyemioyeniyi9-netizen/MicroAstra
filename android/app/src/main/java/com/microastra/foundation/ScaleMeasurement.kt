@@ -56,6 +56,19 @@ object ScaleMeasurement {
         return Applicability.APPLIES
     }
 
+    /**
+     * Focus distance of a burst for calibration purposes: the median of the per-frame values when every frame
+     * reported one and they agree within the focus tolerance; otherwise null (focus not confirmed).
+     */
+    fun burstFocus(values: List<Double?>): Double? {
+        if (values.isEmpty() || values.any { it == null || !it.isFinite() }) return null
+        val sorted = values.map { it!! }.sorted()
+        val n = sorted.size
+        val median = if (n % 2 == 1) sorted[n / 2] else (sorted[n / 2 - 1] + sorted[n / 2]) / 2
+        val tolerance = max(FOCUS_ABSOLUTE_TOLERANCE_DIOPTERS, FOCUS_RELATIVE_TOLERANCE * abs(median))
+        return if (sorted.last() - sorted.first() <= tolerance) median else null
+    }
+
     /** Rounds half away from zero to `decimals` places and prints with exactly that many digits. */
     fun fixed(value: Double, decimals: Int): String {
         val f = 10.0.pow(decimals)
@@ -83,6 +96,41 @@ object ScaleMeasurement {
         val mm = lengthUm >= 1000.0
         val text = fixed(if (mm) lengthUm / 1000.0 else lengthUm, 3).trimEnd('0').trimEnd('.')
         return "$text ${if (mm) "mm" else "µm"}"
+    }
+}
+
+/**
+ * B20: optical geometry a burst was captured with, as the camera reported it. [focus] has one entry per frame (null
+ * when that frame did not report it) in [focusUnit]: "diopters" from Camera2 LENS_FOCUS_DISTANCE on Android, or
+ * "lens_position_percent" (AVFoundation lensPosition x 100, 0 = nearest, 100 = farthest) on iOS, which reports no focus distance.
+ * Calibrations bind by camera id, so the two units are never compared with each other. Provenance records integer
+ * fixed-point values (zoom x1000, focus x10000, rounded half away from zero) so both apps write the same JSON.
+ */
+data class CaptureGeometry(
+    val cameraId: String,
+    val zoom: Float,
+    val focus: List<Float?>,
+    val nearestFocus: Float,
+    val focusUnit: String = DIOPTERS,
+) {
+    /** Focus of the whole burst for calibration binding (see [ScaleMeasurement.burstFocus]). */
+    val burstFocus: Double? get() = ScaleMeasurement.burstFocus(focus.map { it?.toDouble() })
+
+    /** Geometry of an analysis image of [width] x [height] derived from this burst. */
+    fun at(width: Int, height: Int) = ScaleMeasurement.Geometry(cameraId, zoom.toDouble(), burstFocus, width, height)
+
+    fun json(): String {
+        fun fx(v: Double, scale: Double): Long = (kotlin.math.floor(kotlin.math.abs(v) * scale + 0.5) * kotlin.math.sign(v)).toLong()
+        fun safe(s: String) = s.filter { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '-' || it == '_' || it == '.' }
+        val values = focus.joinToString(",", "[", "]") { it?.let { v -> fx(v.toDouble(), 10_000.0).toString() } ?: "null" }
+        val burst = burstFocus?.let { fx(it, 10_000.0).toString() } ?: "null"
+        return "{\"camera_id\":\"${safe(cameraId)}\",\"zoom_x1000\":${fx(zoom.toDouble(), 1000.0)},\"focus_unit\":\"${safe(focusUnit)}\"," +
+            "\"focus_x10000\":$values,\"burst_focus_x10000\":$burst,\"nearest_focus_x10000\":${fx(nearestFocus.toDouble(), 10_000.0)}}"
+    }
+
+    companion object {
+        const val DIOPTERS = "diopters"
+        const val LENS_POSITION_PERCENT = "lens_position_percent"
     }
 }
 

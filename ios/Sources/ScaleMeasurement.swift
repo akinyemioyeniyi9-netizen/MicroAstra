@@ -157,6 +157,17 @@ public enum ScaleMeasurement {
         return .applies
     }
 
+    /// Focus distance of a burst for calibration purposes: the median of the per-frame values when every frame
+    /// reported one and they agree within the focus tolerance; otherwise nil (focus not confirmed).
+    public static func burstFocus(_ values: [Double?]) -> Double? {
+        guard !values.isEmpty, values.allSatisfy({ $0 != nil && $0!.isFinite }) else { return nil }
+        let sorted = values.map { $0! }.sorted()
+        let n = sorted.count
+        let median = n % 2 == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2
+        let tolerance = max(focusAbsoluteToleranceDiopters, focusRelativeTolerance * abs(median))
+        return sorted.last! - sorted.first! <= tolerance ? median : nil
+    }
+
     /// Rounds half away from zero to `decimals` places and prints with exactly that many digits.
     public static func fixed(_ value: Double, _ decimals: Int) -> String {
         let f = pow(10.0, Double(decimals))
@@ -184,6 +195,50 @@ public enum ScaleMeasurement {
         while text.hasSuffix("0") { text.removeLast() }
         if text.hasSuffix(".") { text.removeLast() }
         return "\(text) \(mm ? "mm" : "µm")"
+    }
+}
+
+/// B20: optical geometry a burst was captured with, as the camera reported it. `focus` has one entry per frame (nil when
+/// that frame did not report it) in `focusUnit`: "lens_position_percent" on iOS (AVFoundation lensPosition x 100,
+/// 0 = nearest, 100 = farthest), because AVFoundation reports no focus distance; "diopters" on Android. Calibrations bind by camera
+/// id, so the two units are never compared. Provenance records integer fixed-point values (zoom x1000, focus x10000,
+/// rounded half away from zero) so both apps write the same JSON. Mirrors CaptureGeometry in ScaleMeasurement.kt.
+public struct CaptureGeometry: Equatable {
+    public static let diopters = "diopters"
+    public static let lensPositionPercent = "lens_position_percent"
+
+    public let cameraId: String
+    public let zoom: Float
+    public let focus: [Float?]
+    public let nearestFocus: Float
+    public let focusUnit: String
+
+    public init(cameraId: String, zoom: Float, focus: [Float?], nearestFocus: Float, focusUnit: String = CaptureGeometry.lensPositionPercent) {
+        self.cameraId = cameraId; self.zoom = zoom; self.focus = focus; self.nearestFocus = nearestFocus; self.focusUnit = focusUnit
+    }
+
+    /// Focus of the whole burst for calibration binding (see ScaleMeasurement.burstFocus).
+    public var burstFocus: Double? { ScaleMeasurement.burstFocus(focus.map { $0.map(Double.init) }) }
+
+    /// Geometry of an analysis image of `width` x `height` derived from this burst.
+    public func at(width: Int, height: Int) -> ScaleMeasurement.Geometry {
+        ScaleMeasurement.Geometry(cameraId: cameraId, zoomRatio: Double(zoom), focusDiopters: burstFocus, width: width, height: height)
+    }
+
+    public func json() -> String {
+        func fx(_ v: Double, _ scale: Double) -> Int64 {
+            let m = Int64((abs(v) * scale + 0.5).rounded(.down))
+            return v < 0 ? -m : m
+        }
+        func safe(_ s: String) -> String {
+            String(s.unicodeScalars.filter { u in
+                (u >= "a" && u <= "z") || (u >= "A" && u <= "Z") || (u >= "0" && u <= "9") || u == "-" || u == "_" || u == "."
+            }.map(Character.init))
+        }
+        let values = "[" + focus.map { $0.map { String(fx(Double($0), 10_000)) } ?? "null" }.joined(separator: ",") + "]"
+        let burst = burstFocus.map { String(fx($0, 10_000)) } ?? "null"
+        return "{\"camera_id\":\"\(safe(cameraId))\",\"zoom_x1000\":\(fx(Double(zoom), 1000)),\"focus_unit\":\"\(safe(focusUnit))\","
+            + "\"focus_x10000\":\(values),\"burst_focus_x10000\":\(burst),\"nearest_focus_x10000\":\(fx(Double(nearestFocus), 10_000))}"
     }
 }
 

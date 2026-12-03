@@ -64,7 +64,7 @@ internal object PreviewHooks {
     @Volatile var stage: String? = null
 }
 
-private enum class Stage { MODE, CAMERA, RESULT }
+private enum class Stage { MODE, CAMERA, RESULT, ANALYSE }
 
 /**
  * Microscope and Telescope flow, following the design mock-ups: mode screen, Sun safety check (Telescope, every
@@ -94,6 +94,8 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
     var processing by remember { mutableStateOf(if (hook == "Result") "Aligning and stacking on device" else "") }
     var saved by remember { mutableStateOf<Observation?>(null) }
     var saveError by remember { mutableStateOf("") }
+    var tool by remember { mutableStateOf(AnalysisTool.MEASURE) }
+    val calibrations = remember { CalibrationStore(java.io.File(context.filesDir, "calibrations.json")) }
     val scope = rememberCoroutineScope()
 
     fun permitted() = context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -123,6 +125,7 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
     BackHandler(stage != Stage.MODE || sunSheet) {
         when {
             sunSheet -> sunSheet = false
+            stage == Stage.ANALYSE -> stage = Stage.RESULT
             stage == Stage.RESULT -> { outcome = null; saved = null; stage = if (hook == "Result") Stage.MODE else Stage.CAMERA }
             else -> stage = Stage.MODE
         }
@@ -133,7 +136,7 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
             Stage.MODE -> ModeScreen(instrument, accent, mode, { mode = it }, permissionNote, onBack = onExit) {
                 if (CameraStartGate.needsSunCheck(instrument)) sunSheet = true else startCamera()
             }
-            Stage.CAMERA -> CameraScreen(instrument, accent, mode, { mode = it }, foreground, onBack = { stage = Stage.MODE }, openLaboratory = openLaboratory) { frames, lens ->
+            Stage.CAMERA -> CameraScreen(instrument, accent, mode, { mode = it }, foreground, onBack = { stage = Stage.MODE }, openLaboratory = openLaboratory) { frames, lens, geometry ->
                 val now = System.currentTimeMillis()
                 val captureMode = mode
                 outcome = null; saved = null; saveError = ""
@@ -141,7 +144,7 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
                 stage = Stage.RESULT
                 scope.launch {
                     val result = withContext(Dispatchers.Default) {
-                        runCatching { ResultProcessor.process(instrument, captureMode, lens, frames, now) { p -> scope.launch { processing = p } } }.getOrNull()
+                        runCatching { ResultProcessor.process(instrument, captureMode, lens, frames, now, geometry) { p -> scope.launch { processing = p } } }.getOrNull()
                     }
                     outcome = result
                     processing = ""
@@ -165,7 +168,14 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
                 },
                 openLaboratory = openLaboratory,
                 captureAgain = { outcome = null; saved = null; stage = Stage.CAMERA },
+                analyse = { t -> tool = t; stage = Stage.ANALYSE },
             )
+            Stage.ANALYSE -> {
+                val o = outcome
+                val image = o?.analysis
+                if (image == null) LaunchedEffect(Unit) { stage = Stage.RESULT }
+                else AnalysisScreen(tool, accent, image, o.geometry, calibrations, onBack = { stage = Stage.RESULT })
+            }
         }
         if (sunSheet) SunSafetySheet(onCancel = { sunSheet = false }) {
             sunSheet = false
@@ -353,7 +363,7 @@ private fun SunSafetySheet(onCancel: () -> Unit, onContinue: () -> Unit) {
 @Composable
 private fun CameraScreen(
     instrument: Instrument, accent: Color, mode: CaptureMode, setMode: (CaptureMode) -> Unit, foreground: Boolean,
-    onBack: () -> Unit, openLaboratory: () -> Unit, onBurst: (List<ByteArray>, String) -> Unit,
+    onBack: () -> Unit, openLaboratory: () -> Unit, onBurst: (List<ByteArray>, String, CaptureGeometry?) -> Unit,
 ) {
     val context = LocalContext.current
     val colors = LocalBrandColors.current
@@ -367,6 +377,7 @@ private fun CameraScreen(
     var progress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var details by remember { mutableStateOf(false) }
     val burstHandler by rememberUpdatedState(onBurst)
+    var burstGeometry by remember { mutableStateOf<CaptureGeometry?>(null) }
     val camera = remember {
         BurstCamera(context, object : BurstCamera.Events {
             override fun status(message: String, ready: Boolean) {
@@ -384,9 +395,14 @@ private fun CameraScreen(
                 progress = captured to requested
             }
 
+            override fun geometry(cameraId: String, zoom: Float, focusDiopters: List<Float?>, minimumFocusDiopters: Float) {
+                burstGeometry = CaptureGeometry(cameraId, zoom, focusDiopters, minimumFocusDiopters)
+            }
+
             override fun burst(frames: List<ByteArray>) {
                 progress = null
-                burstHandler(frames, lensInfo?.let(LensChoice::describe) ?: "Rear lens")
+                burstHandler(frames, lensInfo?.let(LensChoice::describe) ?: "Rear lens", burstGeometry)
+                burstGeometry = null
             }
 
             override fun failed(message: String) {
@@ -472,6 +488,7 @@ private fun CameraScreen(
 private fun ResultScreen(
     instrument: Instrument, accent: Color, outcome: ResultProcessor.Outcome?, processing: String, saved: Observation?, saveError: String, synthetic: Boolean,
     onBack: () -> Unit, onDiscard: () -> Unit, onSave: () -> Unit, openLaboratory: () -> Unit, captureAgain: () -> Unit,
+    analyse: (AnalysisTool) -> Unit = {},
 ) {
     val colors = LocalBrandColors.current
     val stack = outcome?.mode != CaptureMode.SINGLE
@@ -514,6 +531,17 @@ private fun ResultScreen(
                     InfoRow(null, accent, "Largest shift", null, o?.shifts?.let { StackSummary.formatShift(StackSummary.largestShift(it)) } ?: "—")
                     Hairline()
                     InfoRow(null, accent, "Originals kept", null, if (synthetic) "None · synthetic" else if (saved != null) "Yes · saved on this device" else "Yes · with the result")
+                }
+            }
+            if (instrument == Instrument.Microscope && outcome?.analysis != null && processing.isEmpty()) {
+                SectionLabel("Analyse", Modifier.padding(start = 4.dp))
+                GlassPanel(Modifier.fillMaxWidth(), corner = 18.dp) {
+                    Column {
+                        AnalysisTool.entries.forEachIndexed { i, t ->
+                            if (i > 0) Hairline()
+                            InfoRow(Glyph.ARROW_OUT, accent, t.title, null, onClick = { analyse(t) })
+                        }
+                    }
                 }
             }
             Text("Shifts are measured on the grey working copy (longest side ${Gray8.MAX_SIDE} px). Values are engineering outputs, not measurements.",
