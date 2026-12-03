@@ -4,11 +4,34 @@ import Foundation
 // Pure capture-path logic, matching android/.../CaptureLogic.kt and checked by both apps against
 // shared/conformance/app_logic.json. No camera or UI APIs, so every rule runs in `swift test`.
 
-/// Single photo, or a burst aligned and stacked by the shared C++ engine (at most EngineBridge.maxFrames).
+/// Single photo; a burst aligned and stacked by the shared C++ engine (at most EngineBridge.maxFrames); or (B21,
+/// Microscope only) a focus sweep merged by focus stacking.
 public enum CaptureMode: String, CaseIterable {
-    case single, stack
+    case single, stack, focus
     public var frames: Int { self == .single ? 1 : 8 }
     public var key: String { rawValue }
+    public var label: String {
+        switch self {
+        case .single: return "Single"
+        case .stack: return "Stack"
+        case .focus: return "Focus"
+        }
+    }
+
+    /// One line for the mode screen.
+    public var detail: String {
+        switch self {
+        case .single: return "One standard photo"
+        case .stack: return "\(frames) frames, aligned and stacked on device"
+        case .focus: return "\(frames) frames across a short focus sweep, merged for depth of field"
+        }
+    }
+
+    /// Engine operation recorded in provenance.
+    public var operation: String { self == .focus ? "ma_focus_stack_gray8" : "ma_burst_stack_gray8" }
+
+    /// Modes offered for `instrument`: focus stacking is for close subjects only.
+    public static func available(_ instrument: Instrument) -> [CaptureMode] { instrument == .microscope ? [.single, .stack, .focus] : [.single, .stack] }
 }
 
 /// A rear camera as the platform reports it. `closestFocusMetres` is nil when the lens reports no focus range.
@@ -166,6 +189,11 @@ public enum Provenance {
     public static let format = "microastra.result.v1"
     public static let limitations = "Translation-only alignment and mean stacking of a reduced grey working copy on this device. "
         + "Engineering output, not a measurement, calibration or resolution claim. Originals are unmodified."
+    public static let focusLimitations = "Focus stack of a reduced grey working copy on this device: each pixel is taken from the frame "
+        + "that is sharpest there after translation-only alignment. Frames differ in focus and magnification, so no scale applies. "
+        + "Engineering output, not a measurement or depth claim. Originals are unmodified."
+
+    public static func limitationsText(_ mode: CaptureMode) -> String { mode == .focus ? focusLimitations : limitations }
 
     static func str(_ s: String) -> String {
         var out = "\""
@@ -190,7 +218,7 @@ public enum Provenance {
         }.joined(separator: ",")
         let engine: String
         if let status = p.engineStatus {
-            engine = "{\"abi\":\(num(p.engineAbi)),\"operation\":\"ma_burst_stack_gray8\",\"status\":\(str(status)),"
+            engine = "{\"abi\":\(num(p.engineAbi)),\"operation\":\(str(p.mode.operation)),\"status\":\(str(status)),"
                 + "\"working_width\":\(num(p.workingWidth)),\"working_height\":\(num(p.workingHeight))}"
         } else {
             engine = "null"
@@ -206,7 +234,7 @@ public enum Provenance {
             + "\"platform\":\(str(p.platform)),\"capture_mode\":\(str(p.mode.key)),\"lens\":\(str(p.lens)),"
             + "\"frames_requested\":\(p.framesRequested),\"frames_captured\":\(p.originals.count),\"engine\":\(engine),"
             + "\"shifts_px\":\(shifts),\"failed_frame\":\(num(p.failedFrame)),\"result\":\(result),"
-            + "\"originals\":[\(originals)],\"limitations\":\(str(limitations))"
+            + "\"originals\":[\(originals)],\"limitations\":\(str(limitationsText(p.mode)))"
             + (p.geometry.map { ",\"geometry\":\($0.json())" } ?? "") + "}"
     }
 }

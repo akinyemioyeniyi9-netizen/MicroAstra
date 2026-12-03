@@ -22,6 +22,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.util.Size
 import android.view.Surface
+import kotlin.math.max
 
 /**
  * Camera2 session for the Microscope and Telescope: rear lens chosen by [LensChoice], live preview, and a burst of
@@ -66,6 +67,8 @@ class BurstCamera(context: Context, private val events: Events) {
     private var lensId = ""
     private var minimumFocusDiopters = 0f
     private var focusValues = mutableListOf<Float?>()
+    private var manualFocus = false
+    @Volatile private var previewFocus: Float? = null
     private var collected = mutableListOf<ByteArray>()
     private var requested = 0
     private var timeout: Runnable? = null
@@ -100,6 +103,9 @@ class BurstCamera(context: Context, private val events: Events) {
                 val chars = manager.getCameraCharacteristics(lens.id)
                 lensId = lens.id
                 minimumFocusDiopters = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
+                manualFocus = minimumFocusDiopters > 0f &&
+                    chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)?.contains(CameraMetadata.CONTROL_AF_MODE_OFF) == true
+                previewFocus = null
                 val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: error("Camera streams unavailable")
                 val jpeg = largest(map.getOutputSizes(ImageFormat.JPEG), 12_000_000L) ?: error("JPEG unavailable")
                 val aspect = jpeg.width.toDouble() / jpeg.height
@@ -173,7 +179,11 @@ class BurstCamera(context: Context, private val events: Events) {
                 set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
                 crop()?.let { set(CaptureRequest.SCALER_CROP_REGION, it) }
             }.build()
-            s.setRepeatingRequest(request, null, camera)
+            s.setRepeatingRequest(request, object : CameraCaptureSession.CaptureCallback() {
+                override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+                    previewFocus = result.get(CaptureResult.LENS_FOCUS_DISTANCE)
+                }
+            }, camera)
         }.isSuccess
     }
 
@@ -235,6 +245,24 @@ class BurstCamera(context: Context, private val events: Events) {
             } catch (e: Exception) {
                 abortBurst("Capture failed. Try again.")
             }
+        }
+    }
+
+    /**
+     * B21: captures [count] frames across a short manual focus sweep centred on the current autofocus distance
+     * (FocusSweep.around, a quarter of the focus distance in diopters either side, at least 0.5 D), for focus stacking.
+     * Refused with a message when the lens cannot be focused manually.
+     */
+    fun captureFocusSweep(count: Int) {
+        camera.post {
+            val nearest = minimumFocusDiopters
+            val centre = (previewFocus ?: nearest / 2f).toDouble()
+            val sweep = if (manualFocus) FocusSweep.around(centre, nearest.toDouble(), 0.0, max(0.5, 0.25 * centre), count) else emptyList()
+            if (sweep.size != count) {
+                ui { events.failed("This lens cannot be focused manually, so a focus sweep is not possible. Use Stack instead.") }
+                return@post
+            }
+            capture(count, sweep.map { it.toFloat() })
         }
     }
 
