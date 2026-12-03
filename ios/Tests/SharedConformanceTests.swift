@@ -224,6 +224,59 @@ final class SharedConformanceTests: XCTestCase {
         XCTAssertEqual(EngineBridge.burstStack([[0, 0, 0, 0], [0, 0, 0, 0]], width: 2, height: 2).status, EngineBridge.invalidArgument)
     }
 
+    private func float(_ value: Any?) -> Float? { (value as? NSNumber)?.floatValue }
+
+    /// Capture path rules: modes, grey conversion, working size, lens choice, start gate, summary, provenance.
+    func testCaptureLogic() throws {
+        let f = try XCTUnwrap(try load("app_logic.json")["capture"] as? [String: Any])
+        let modes = f["modes"] as! [String: Int]
+        XCTAssertEqual(modes["single"], CaptureMode.single.frames)
+        XCTAssertEqual(modes["stack"], CaptureMode.stack.frames)
+        for c in f["luma"] as! [[Int]] {
+            XCTAssertEqual(Gray8.luma(c[0], c[1], c[2]), c[3], "\(c)")
+            XCTAssertEqual(Gray8.fromRGBA([UInt8(c[0]), UInt8(c[1]), UInt8(c[2]), 255]), [UInt8(c[3])], "\(c)")
+        }
+        for c in f["working_size"] as! [[Any]] {
+            let got = Gray8.workingSize(c[0] as! Int, c[1] as! Int)
+            let expected = c[2] as? [Int]
+            XCTAssertEqual(got.map { [$0.0, $0.1] }, expected, "\(c)")
+        }
+        for c in f["lens_choice"] as! [[String: Any]] {
+            let lenses = (c["lenses"] as! [[Any]]).map { LensInfo(id: $0[0] as! String, focalLengthMm: float($0[1])!, closestFocusMetres: float($0[2])) }
+            for instrument in Instrument.allCases {
+                XCTAssertEqual(LensChoice.choose(instrument, lenses)?.id, c[instrument.rawValue] as? String, "\(c)")
+            }
+        }
+        let focus = f["focus_conversion"] as! [String: [[Any]]]
+        for c in focus["diopters"]! { XCTAssertEqual(LensChoice.closestFocus(diopters: float(c[0])), float(c[1]), "\(c)") }
+        for c in focus["millimetres"]! { XCTAssertEqual(LensChoice.closestFocus(millimetres: float(c[0])), float(c[1]), "\(c)") }
+        for c in f["start_gate"] as! [[Any]] {
+            let instrument = Instrument(rawValue: c[0] as! String)!
+            XCTAssertEqual(CameraStartGate.canStart(instrument, sunConfirmed: c[1] as! Bool, buildEnabled: c[2] as! Bool,
+                                                    permissionGranted: c[3] as! Bool, foreground: c[4] as! Bool), c[5] as! Bool, "\(c)")
+            XCTAssertEqual(CameraStartGate.needsSunCheck(instrument), instrument == .telescope)
+        }
+        for c in f["largest_shift"] as! [[Any]] {
+            XCTAssertEqual(StackSummary.formatShift(StackSummary.largestShift(c[0] as! [[Int]])), c[1] as? String, "\(c)")
+        }
+        XCTAssertEqual(sha256Hex(Data("x".utf8)), f["sha256_of_x"] as? String)
+        for c in f["provenance"] as! [[String: Any]] {
+            let i = c["input"] as! [String: Any]
+            let input = ProvenanceInput(
+                instrument: Instrument(rawValue: i["instrument"] as! String)!, createdMillis: (i["created_ms"] as! NSNumber).int64Value,
+                platform: i["platform"] as! String, mode: CaptureMode(rawValue: i["mode"] as! String)!, lens: i["lens"] as! String,
+                framesRequested: i["frames_requested"] as! Int,
+                originals: (i["originals"] as! [[Any]]).map { (bytes: $0[0] as! Int, sha256: $0[1] as! String) },
+                engineAbi: i["engine_abi"] as? Int, engineStatus: i["engine_status"] as? String,
+                workingWidth: i["working_width"] as? Int, workingHeight: i["working_height"] as? Int,
+                shifts: i["shifts"] as? [[Int]], failedFrame: i["failed_frame"] as? Int,
+                resultWidth: i["result_width"] as? Int, resultHeight: i["result_height"] as? Int)
+            let json = Provenance.json(input)
+            XCTAssertEqual(json, c["expected"] as? String)
+            XCTAssertNoThrow(try JSONSerialization.jsonObject(with: Data(json.utf8)))
+        }
+    }
+
     private static func bytes(_ hex: String) -> [UInt8] {
         var bytes: [UInt8] = []
         var index = hex.startIndex

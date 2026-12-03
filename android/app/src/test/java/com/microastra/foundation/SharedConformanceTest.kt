@@ -220,4 +220,58 @@ class SharedConformanceTest {
         }
         assertEquals(EngineBridge.INVALID_ARGUMENT, EngineBridge.burstStack(listOf(ByteArray(4), ByteArray(4)), 2, 2).status)
     }
+
+    private fun JSONObject.intOrNull(key: String) = if (isNull(key)) null else getInt(key)
+
+    private fun JSONArray.floatOrNull(i: Int) = if (isNull(i)) null else getDouble(i).toFloat()
+
+    /** Capture path rules: modes, grey conversion, working size, lens choice, start gate, summary, provenance. */
+    @Test fun captureLogic() {
+        val f = load("app_logic.json").getJSONObject("capture")
+        assertEquals(f.getJSONObject("modes").getInt("single"), CaptureMode.SINGLE.frames)
+        assertEquals(f.getJSONObject("modes").getInt("stack"), CaptureMode.STACK.frames)
+        f.getJSONArray("luma").arrays().forEach { c ->
+            assertEquals(c.toString(), c.getInt(3), Gray8.luma(c.getInt(0), c.getInt(1), c.getInt(2)))
+            val argb = (0xff shl 24) or (c.getInt(0) shl 16) or (c.getInt(1) shl 8) or c.getInt(2)
+            assertEquals(c.toString(), c.getInt(3), Gray8.fromArgb(intArrayOf(argb))[0].toInt() and 255)
+        }
+        f.getJSONArray("working_size").arrays().forEach { c ->
+            val expected = if (c.isNull(2)) null else c.getJSONArray(2).let { it.getInt(0) to it.getInt(1) }
+            assertEquals(c.toString(), expected, Gray8.workingSize(c.getInt(0), c.getInt(1)))
+        }
+        f.getJSONArray("lens_choice").objects().forEach { c ->
+            val lenses = c.getJSONArray("lenses").arrays().map { LensInfo(it.getString(0), it.getDouble(1).toFloat(), it.floatOrNull(2)) }
+            for (instrument in Instrument.entries) {
+                val expected = if (c.isNull(instrument.name)) null else c.getString(instrument.name)
+                assertEquals(c.toString(), expected, LensChoice.choose(instrument, lenses)?.id)
+            }
+        }
+        val focus = f.getJSONObject("focus_conversion")
+        focus.getJSONArray("diopters").arrays().forEach { c -> assertEquals(c.toString(), c.floatOrNull(1), LensChoice.closestFocusFromDiopters(c.floatOrNull(0))) }
+        focus.getJSONArray("millimetres").arrays().forEach { c -> assertEquals(c.toString(), c.floatOrNull(1), LensChoice.closestFocusFromMillimetres(c.floatOrNull(0))) }
+        f.getJSONArray("start_gate").arrays().forEach { c ->
+            val instrument = Instrument.valueOf(c.getString(0))
+            assertEquals(c.toString(), c.getBoolean(5), CameraStartGate.canStart(instrument, c.getBoolean(1), c.getBoolean(2), c.getBoolean(3), c.getBoolean(4)))
+            assertEquals(instrument == Instrument.Telescope, CameraStartGate.needsSunCheck(instrument))
+        }
+        f.getJSONArray("largest_shift").arrays().forEach { c ->
+            val shifts = c.getJSONArray(0).arrays().map { it.getInt(0) to it.getInt(1) }
+            assertEquals(c.toString(), c.getString(1), StackSummary.formatShift(StackSummary.largestShift(shifts)))
+        }
+        assertEquals(f.getString("sha256_of_x"), sha256Hex("x".toByteArray()))
+        f.getJSONArray("provenance").objects().forEach { c ->
+            val i = c.getJSONObject("input")
+            fun pairs(key: String) = if (i.isNull(key)) null else i.getJSONArray(key).arrays().map { it.getInt(0) to it.getInt(1) }
+            val input = ProvenanceInput(
+                Instrument.valueOf(i.getString("instrument")), i.getLong("created_ms"), i.getString("platform"),
+                CaptureMode.entries.single { it.key == i.getString("mode") }, i.getString("lens"), i.getInt("frames_requested"),
+                i.getJSONArray("originals").arrays().map { it.getLong(0) to it.getString(1) },
+                i.intOrNull("engine_abi"), if (i.isNull("engine_status")) null else i.getString("engine_status"),
+                i.intOrNull("working_width"), i.intOrNull("working_height"), pairs("shifts"), i.intOrNull("failed_frame"),
+                i.intOrNull("result_width"), i.intOrNull("result_height"),
+            )
+            assertEquals(c.getString("expected"), Provenance.json(input))
+            JSONObject(Provenance.json(input))
+        }
+    }
 }
