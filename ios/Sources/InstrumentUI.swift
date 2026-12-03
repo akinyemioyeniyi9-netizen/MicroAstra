@@ -8,22 +8,6 @@ import ImageIO
 
 // MARK: - Formatting
 
-enum InstrumentFormat {
-    /// Display zoom with one decimal place, e.g. "2.5×".
-    static func zoom(_ value: Double) -> String { String(format: "%.1f×", value) }
-    static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
-    /// Exposure time from nanoseconds in a readable unit with at most 3 significant figures.
-    static func exposure(ns: Double) -> String {
-        let (v, unit): (Double, String) = ns >= 1e9 ? (ns / 1e9, "s") : ns >= 1e6 ? (ns / 1e6, "ms") : ns >= 1e3 ? (ns / 1e3, "µs") : (ns, "ns")
-        return String(format: "%.3g %@", v, unit)
-    }
-    static func iso(_ value: Double) -> String { "ISO \(Int(value.rounded()))" }
-    static func date(_ millis: Int64) -> String {
-        Date(timeIntervalSince1970: Double(millis) / 1000).formatted(date: .abbreviated, time: .shortened)
-    }
-    static func bytes(_ count: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file) }
-}
-
 // MARK: - Thumbnails
 
 enum ObservationImages {

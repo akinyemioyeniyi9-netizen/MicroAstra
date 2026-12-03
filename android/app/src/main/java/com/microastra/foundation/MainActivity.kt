@@ -60,13 +60,6 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
-object EngineBridge {
-    private val loaded = runCatching { System.loadLibrary("microastra_jni") }.isSuccess
-    private external fun abiVersion(): Int
-    private external fun capabilityFlags(): Long
-    fun flags(): Long = if (loaded) runCatching { capabilityFlags() }.getOrDefault(0L) else 0L
-    fun version(): Int? = if (loaded) runCatching { abiVersion() }.getOrNull() else null
-}
 class MainActivity : ComponentActivity() {
     private var foreground by mutableStateOf(false)
     override fun onStart(){super.onStart();foreground=true}

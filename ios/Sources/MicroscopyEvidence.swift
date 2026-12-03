@@ -27,10 +27,6 @@ enum MicroscopyReadiness {
 }
 enum MicroscopyNote {
     static let maxLength=500
-    static func bounded(_ text:String)->String{
-        // Preserve complete grapheme clusters within the same UTF-16 budget.
-        var result="",used=0
-        for c in text {let n=String(c).utf16.count;if used+n>maxLength{break};result.append(c);used+=n}
-        return result
-    }
+    // Same rule as laboratory notes: whole characters within the UTF-16 budget.
+    static func bounded(_ text:String)->String{LaboratoryRecord.boundedNote(text,maxUnits:maxLength)}
 }

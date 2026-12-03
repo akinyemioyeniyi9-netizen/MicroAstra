@@ -11,8 +11,19 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.2.0"
-        buildConfigField("boolean", "CAPTURE_VALIDATION_ENABLED", "false")
         externalNativeBuild { cmake { arguments += "-DBUILD_TESTING=OFF" } }
+    }
+    // Camera validation switch, set per build type. Release must stay false until the
+    // B15 ledger authorises a production release; debug stays false until it authorises
+    // camera activation. Enforced by validation/b15/check_restricted_readiness.py.
+    buildTypes {
+        getByName("debug") { buildConfigField("boolean", "CAPTURE_VALIDATION_ENABLED", "false") }
+        getByName("release") { buildConfigField("boolean", "CAPTURE_VALIDATION_ENABLED", "false") }
+    }
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
+        warningsAsErrors = false
     }
     ndkVersion = "27.0.12077973"
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt"); version = "3.22.1" } }
@@ -20,8 +31,16 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+// Host JVM tests: shared cross-platform fixtures and an optional desktop JNI build of the engine.
+tasks.withType<Test>().configureEach {
+    systemProperty("microastra.conformance.dir", rootProject.projectDir.resolve("../shared/conformance").canonicalPath)
+    systemProperty("microastra.jni.path", System.getenv("MICROASTRA_HOST_JNI") ?: "")
+    systemProperty("microastra.require.jni", System.getenv("CI") ?: "")
+}
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Test-only JSON reader for shared fixtures (android.jar's org.json is a stub on the JVM).
+    testImplementation("org.json:json:20240303")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.material3:material3:1.3.1")
 }

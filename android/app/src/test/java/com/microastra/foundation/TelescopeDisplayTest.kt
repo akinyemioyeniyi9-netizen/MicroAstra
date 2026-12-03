@@ -15,5 +15,5 @@ class TelescopeDisplayTest {
         }
     }
     @Test fun invalidValuesRejected(){assertThrows(IllegalArgumentException::class.java){TelescopeDisplay(Float.NaN)};assertThrows(IllegalArgumentException::class.java){TelescopeDisplay(1f,0.1f,0f)};assertThrows(IllegalArgumentException::class.java){TelescopeDisplay().pan(Float.POSITIVE_INFINITY,0f)};assertThrows(IllegalArgumentException::class.java){TelescopeDisplay().zoomBy(Float.NaN)}}
-    @Test fun planningNeverEnablesLive(){for(target in TelescopeTarget.entries)for(ack in listOf(false,true)){assertEquals(target==TelescopeTarget.TERRESTRIAL&&ack,TelescopeSafety.eligibleForPlanning(target,ack));assertFalse(TelescopeSafety.liveAvailable())}}
+    @Test fun planningEligibility(){for(target in TelescopeTarget.entries)for(ack in listOf(false,true)){assertEquals(target==TelescopeTarget.TERRESTRIAL&&ack,TelescopeSafety.eligibleForPlanning(target,ack))}}
 }

@@ -8,12 +8,12 @@ enum LaboratoryFilter:String,CaseIterable,Identifiable{
 }
 enum LaboratoryRecord{
     static let maxNoteUnits=500
-    static func boundedNote(_ text:String)->String{
+    static func boundedNote(_ text:String,maxUnits:Int=maxNoteUnits)->String{
         // Keep whole graphemes, with the same UTF-16 unit ceiling as Android.
         var result="";var count=0
         for c in text{
             let n=String(c).utf16.count
-            if n>maxNoteUnits-count{break}
+            if n>maxUnits-count{break}
             result.append(c);count+=n
         }
         return result
