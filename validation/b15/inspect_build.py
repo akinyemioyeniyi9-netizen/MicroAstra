@@ -17,6 +17,11 @@ def digest(path):
             h.update(block)
     return h.hexdigest()
 
+def camera_switch_expected():
+    """Built apps must carry the camera switch off unless the B15 ledger authorises activation."""
+    ledger = json.loads((Path(__file__).with_name("restricted_readiness.json")).read_text(encoding="utf-8"))
+    return "YES" if ledger["camera_activation_authorised"] else "NO"
+
 def inspect_apk(path):
     require(path.is_file() and path.suffix == ".apk", "Debug APK missing")
     with zipfile.ZipFile(path) as z:
@@ -37,6 +42,9 @@ def inspect_ios(path):
     require(info.get("CFBundleSupportedPlatforms") == ["iPhoneSimulator"], "Not a simulator bundle")
     name = info.get("CFBundleExecutable")
     require(isinstance(name, str) and name == "MicroAstra", "Unexpected executable")
+    switch = info.get("MACaptureValidationEnabled")
+    require(switch in ("YES", "NO") and (switch == "NO" or camera_switch_expected() == "YES"),
+            "Built app camera switch missing or enabled without authorisation")
     binary = path / name
     require(binary.is_file() and not binary.is_symlink(), "Executable missing")
     with binary.open("rb") as f:
@@ -45,6 +53,7 @@ def inspect_ios(path):
                       b"\xfe\xed\xfa\xcf", b"\xbe\xba\xfe\xca", b"\xbf\xba\xfe\xca"), "Not a supported Mach-O header")
     return {"kind": "SIMULATOR_APP", "bundle_identifier": info["CFBundleIdentifier"],
             "executable_bytes": binary.stat().st_size, "executable_sha256": digest(binary),
+            "camera_switch": switch,
             "physical_validation": "NOT_TESTED"}
 
 if __name__ == "__main__":

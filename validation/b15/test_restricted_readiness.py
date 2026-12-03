@@ -1,29 +1,28 @@
 import copy
-import json
 from pathlib import Path
 import plistlib
 import tempfile
 import unittest
 import zipfile
 
-from check_restricted_readiness import ROOT, FALSE_FIELDS, validate
+from check_restricted_readiness import ALWAYS_FALSE, ROOT, android_switches, ios_switches, load, validate
 from inspect_build import inspect_apk, inspect_ios
 
-class RestrictedReadinessTests(unittest.TestCase):
+def read(rel):
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+class ReleaseGateTests(unittest.TestCase):
     def setUp(self):
-        self.policy = json.loads((ROOT / "validation/b15/restricted_readiness.json").read_text())
-        self.baseline = json.loads((ROOT / "validation/b14/physical_baseline.json").read_text())
-        self.android = (ROOT / "android/app/build.gradle.kts").read_text()
-        self.ios = (ROOT / "ios/Sources/StandardCamera.swift").read_text()
+        self.policy, self.baseline, self.device, self.android, self.ios = copy.deepcopy(load())
 
     def check(self):
-        validate(self.policy, self.baseline, self.android, self.ios)
+        validate(self.policy, self.baseline, self.device, self.android, self.ios)
 
-    def test_current_restrictions(self):
+    def test_current_ledgers_pass(self):
         self.check()
 
-    def test_reject_each_activation(self):
-        for key in FALSE_FIELDS:
+    def test_reject_release_distribution_or_spend(self):
+        for key in ALWAYS_FALSE:
             with self.subTest(key=key):
                 self.policy[key] = True
                 with self.assertRaises(ValueError):
@@ -35,24 +34,77 @@ class RestrictedReadinessTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check()
 
-    def test_reject_invented_physical_result(self):
-        self.baseline["results"][0]["status"] = "PASS"
-        with self.assertRaises(ValueError):
-            self.check()
-
     def test_reject_review_clearance(self):
         self.policy["reviews"]["dependency_licensing"] = "PASSED"
         with self.assertRaises(ValueError):
             self.check()
 
-    def test_reject_camera_switch_changes(self):
-        self.android = self.android.replace('"CAPTURE_VALIDATION_ENABLED", "false"', '"CAPTURE_VALIDATION_ENABLED", "true"')
+    def test_release_camera_always_blocked(self):
+        for platform in ("android", "ios"):
+            for authorised in (False, True):
+                with self.subTest(platform=platform, authorised=authorised):
+                    switches = copy.deepcopy(getattr(self, platform))
+                    switches["release"] = True
+                    setattr(self, platform, switches)
+                    self.policy["camera_activation_authorised"] = authorised
+                    with self.assertRaises(ValueError):
+                        self.check()
+                    self.setUp()
+
+    def test_development_camera_needs_authorisation(self):
+        self.android["debug"] = True
         with self.assertRaises(ValueError):
             self.check()
-        self.android = (ROOT / "android/app/build.gradle.kts").read_text()
-        self.ios = self.ios.replace("let captureValidationEnabled = false", "let captureValidationEnabled = true")
+        self.policy["camera_activation_authorised"] = True
+        self.check()
+
+    def test_scientific_pass_needs_activation(self):
+        row = self.baseline["results"][0]
+        row.update(status="PASS", device_model="Example phone", evidence_ref="docs/evidence/x.md", measured_result="observed")
+        self.policy["platforms"][0]["physical_validation"] = "PARTIAL"
         with self.assertRaises(ValueError):
             self.check()
+        row["status"] = "FAIL"
+        self.check()
+
+    def test_physical_status_must_match_records(self):
+        self.policy["platforms"][1]["physical_validation"] = "NOT_TESTED"
+        with self.assertRaises(ValueError):
+            self.check()
+        self.setUp()
+        self.policy["platforms"][0]["physical_validation"] = "PARTIAL"
+        with self.assertRaises(ValueError):
+            self.check()
+        self.setUp()
+        self.policy["platforms"][1]["physical_validation"] = "PASSED"
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_unevidenced_result_rejected(self):
+        self.baseline["physical_checks"][0]["status"] = "PASS"
+        with self.assertRaises(ValueError):
+            self.check()
+
+    def test_source_switch_parsing(self):
+        gradle = read("android/app/build.gradle.kts")
+        self.assertEqual(android_switches(gradle), {"debug": False, "release": False})
+        with self.assertRaises(ValueError):
+            android_switches(gradle.replace('getByName("release") { buildConfigField("boolean", "CAPTURE_VALIDATION_ENABLED", "false") }', ""))
+        on = gradle.replace('getByName("release") { buildConfigField("boolean", "CAPTURE_VALIDATION_ENABLED", "false") }',
+                            'getByName("release") { buildConfigField("boolean", "CAPTURE_VALIDATION_ENABLED", "true") }')
+        self.assertTrue(android_switches(on)["release"])
+        pbx, plist, swift = read("ios/MicroAstra.xcodeproj/project.pbxproj"), read("ios/App/Info.plist"), read("ios/Sources/StandardCamera.swift")
+        self.assertEqual(ios_switches(pbx, plist, swift), {"debug": False, "release": False})
+        self.assertTrue(ios_switches(pbx.replace("name = Release; buildSettings = {MA_CAPTURE_VALIDATION_ENABLED = NO;",
+                                                 "name = Release; buildSettings = {MA_CAPTURE_VALIDATION_ENABLED = YES;"), plist, swift)["release"])
+        for bad in (
+            (pbx.replace("MA_CAPTURE_VALIDATION_ENABLED = NO; ", "", 1), plist, swift),
+            (pbx, plist.replace("$(MA_CAPTURE_VALIDATION_ENABLED)", "YES"), swift),
+            (pbx, plist, swift.replace('== "YES" }', '!= "NO" }')),
+            (pbx, plist, swift + "\nlet captureValidationEnabled = true\n"),
+        ):
+            with self.assertRaises(ValueError):
+                ios_switches(*bad)
 
     def test_apk_structure(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -67,19 +119,20 @@ class RestrictedReadinessTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inspect_apk(path)
 
-    def test_ios_structure_and_platform(self):
+    def test_ios_structure_platform_and_camera_switch(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "MicroAstra.app"
             path.mkdir()
             info = {"CFBundleIdentifier": "com.microastra.foundation", "CFBundleExecutable": "MicroAstra",
-                    "CFBundleSupportedPlatforms": ["iPhoneSimulator"]}
+                    "CFBundleSupportedPlatforms": ["iPhoneSimulator"], "MACaptureValidationEnabled": "NO"}
             (path / "MicroAstra").write_bytes(b"\xca\xfe\xba\xbe" + b"fixture")
             (path / "Info.plist").write_bytes(plistlib.dumps(info))
             self.assertEqual(inspect_ios(path)["kind"], "SIMULATOR_APP")
-            info["CFBundleSupportedPlatforms"] = ["iPhoneOS"]
-            (path / "Info.plist").write_bytes(plistlib.dumps(info))
-            with self.assertRaises(ValueError):
-                inspect_ios(path)
+            for key, value in (("MACaptureValidationEnabled", "YES"), ("CFBundleSupportedPlatforms", ["iPhoneOS"])):
+                bad = dict(info, **{key: value})
+                (path / "Info.plist").write_bytes(plistlib.dumps(bad))
+                with self.assertRaises(ValueError):
+                    inspect_ios(path)
 
 if __name__ == "__main__":
     unittest.main()

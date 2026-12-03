@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "bundle": "B16",
+  "platform": "iOS",
+  "scope": "Sponsor's restricted functional check of the Bundle 16 iPhone personal preview (pre-PR-17 interface). Not scientific, optical, accessibility, signing or production acceptance. Results apply to that build only; current main is not yet tested on a device.",
+  "evidence_class": "PHYSICAL_DEVICE",
+  "date": "2026-12-01",
+  "tester": "Sponsor (OA)",
+  "device_model": "iPhone 15",
+  "os_version": "iOS 27.2.1",
+  "build": {
+    "description": "Bundle 16 restricted iPhone preview IPA, installed via AltStore Classic",
+    "source_sha": null,
+    "ipa_sha256": null,
+    "note": "The exact source SHA and IPA hash were not included in the Sponsor's report; add them here if they are recovered. Nothing has been inferred."
+  },
+  "evidence_ref": "Sponsor's written report in the MicroAstra project, 2026-12-01; no screenshots attached",
+  "summary": {"total": 20, "pass": 18, "fail": 1, "not_tested": 1},
+  "outcomes": [
+    {
+      "status": "PASS",
+      "count": 18,
+      "covers": [
+        "Microscope restricted tests (all)",
+        "Telescope restricted tests (all)",
+        "Laboratory filters",
+        "History refresh",
+        "Navigation",
+        "Stability"
+      ],
+      "note": "The Sponsor reported 18 of 20 passed and named these areas; a per-check list of the 18 was not provided."
+    },
+    {
+      "status": "FAIL",
+      "count": 1,
+      "covers": ["Light and dark appearance"],
+      "follow_up": "PR 17 (merged 2026-12-02) reworked light and dark theming. Re-test on the iPhone is outstanding; this FAIL stands until then."
+    },
+    {
+      "status": "NOT_TESTED",
+      "count": 1,
+      "covers": ["Accessibility (VoiceOver, larger text)"],
+      "follow_up": "Physical VoiceOver and Dynamic Type testing outstanding. Automated checks do not substitute."
+    }
+  ]
+}

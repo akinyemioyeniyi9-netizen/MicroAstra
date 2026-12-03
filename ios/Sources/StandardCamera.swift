@@ -1,9 +1,17 @@
+import Foundation
+/// Camera validation switch, set per build configuration by MA_CAPTURE_VALIDATION_ENABLED in the Xcode
+/// project and carried into Info.plist as MACaptureValidationEnabled. Fails closed: a missing key or any
+/// value other than "YES" keeps the camera off. Release must stay NO until the B15 ledger authorises a
+/// production release; Debug stays NO until it authorises camera activation
+/// (validation/b15/check_restricted_readiness.py and the IPA/app inspectors enforce both).
+let captureValidationEnabled = CaptureSwitch.enabled(Bundle.main.object(forInfoDictionaryKey: CaptureSwitch.infoKey))
+enum CaptureSwitch {
+    static let infoKey = "MACaptureValidationEnabled"
+    static func enabled(_ value: Any?) -> Bool { (value as? String) == "YES" }
+}
 #if os(iOS)
 import AVFoundation
-import Foundation
 import Combine
-// Default builds must not open a camera until the applicable validation gates pass.
-let captureValidationEnabled = false
 // Session operations serialised on a dedicated queue; presentation state on main.
 final class StandardCamera:NSObject,ObservableObject,AVCapturePhotoCaptureDelegate {
     let session=AVCaptureSession()

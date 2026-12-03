@@ -9,6 +9,10 @@ import sys
 import zipfile
 
 PREFIX = "Payload/MicroAstra.app/"
+LEDGER = Path(__file__).resolve().parents[1] / "b15/restricted_readiness.json"
+
+def camera_authorised():
+    return json.loads(LEDGER.read_text(encoding="utf-8"))["camera_activation_authorised"] is True
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
@@ -49,13 +53,16 @@ def inspect_ipa(path):
         require(info.get("CFBundleSupportedPlatforms") == ["iPhoneOS"], "Wrong platform")
         require(info.get("MinimumOSVersion") == "16.0", "Deployment target changed")
         require(1 in info.get("UIDeviceFamily", []), "iPhone not supported")
+        # Personal preview builds use the Debug configuration; the camera switch stays off unless authorised.
+        switch = info.get("MACaptureValidationEnabled")
+        require(switch == "NO" or (switch == "YES" and camera_authorised()), "Camera switch missing or enabled without authorisation")
         require(not info.get("UIBackgroundModes"), "Unexpected background capability")
         usages = {k for k in info if k.startswith("NS") and "UsageDescription" in k}
         require(usages <= {"NSCameraUsageDescription"}, "Unexpected usage declaration")
         inspect_executable(z.read(PREFIX + "MicroAstra"))
     return {"candidate": "UNSIGNED_IPHONEOS_ARM64_IPA",
             "minimum_ios": "16.0", "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-            "bytes": path.stat().st_size, "installation": "NOT_TESTED",
+            "bytes": path.stat().st_size, "installation": "NOT_TESTED", "camera_switch": switch,
             "scientific_validation": "NOT_TESTED"}
 
 def package(app, output):

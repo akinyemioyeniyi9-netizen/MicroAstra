@@ -17,7 +17,8 @@ class PackageTests(unittest.TestCase):
         self.info = {"CFBundleIdentifier": "com.microastra.foundation",
                      "CFBundleExecutable": "MicroAstra", "CFBundleSupportedPlatforms": ["iPhoneOS"],
                      "MinimumOSVersion": "16.0", "UIDeviceFamily": [1, 2],
-                     "NSCameraUsageDescription": "Existing declaration; disabled capture"}
+                     "NSCameraUsageDescription": "Existing declaration; disabled capture",
+                     "MACaptureValidationEnabled": "NO"}
     def write(self, binary=None, extra=None):
         with zipfile.ZipFile(self.path, "w") as z:
             z.writestr(PREFIX + "Info.plist", plistlib.dumps(self.info))
@@ -27,6 +28,15 @@ class PackageTests(unittest.TestCase):
     def test_device(self):
         self.write()
         self.assertEqual(inspect_ipa(self.path)["installation"], "NOT_TESTED")
+    def test_camera_switch_must_be_off(self):
+        for value in ("YES", None, "$(MA_CAPTURE_VALIDATION_ENABLED)"):
+            if value is None:
+                self.info.pop("MACaptureValidationEnabled")
+            else:
+                self.info["MACaptureValidationEnabled"] = value
+            self.write()
+            with self.assertRaises(ValueError):
+                inspect_ipa(self.path)
     def test_simulator(self):
         self.write(macho(platform=7))
         with self.assertRaises(ValueError):

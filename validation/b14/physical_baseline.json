@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "scope": "Unmeasured baseline; no physical-device acceptance or feature activation.",
+  "scope": "Physical baseline. Rows stay NOT_TESTED until a device result is recorded with evidence; recorded results grant no scientific or release acceptance.",
   "platforms": [
     {
       "platform": "Android",
@@ -14,10 +14,10 @@
     {
       "platform": "iOS",
       "minimum_os": "iOS 16 (build configuration only)",
-      "device_model": null,
-      "os_version": null,
-      "installation": "NOT_TESTED",
-      "physical_access": "UNCONFIRMED",
+      "device_model": "iPhone 15",
+      "os_version": "iOS 27.2.1",
+      "installation": "PASS",
+      "physical_access": "CONFIRMED",
       "capability_inventory": "NOT_TESTED"
     }
   ],
@@ -313,8 +313,9 @@
     {
       "platform": "iOS",
       "check": "Installation and native lifecycle",
-      "status": "NOT_TESTED",
-      "evidence_ref": null
+      "status": "PASS",
+      "evidence_ref": "validation/b16/iphone_device_results.json",
+      "scope": "Bundle 16 build on iPhone 15 (iOS 27.2.1): installed, launched, navigated and stayed stable in the Sponsor's 2026-12-01 check. Current main not yet tested on a device."
     },
     {
       "platform": "Android",

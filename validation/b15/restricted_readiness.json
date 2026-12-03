@@ -20,7 +20,7 @@
     {
       "platform": "iOS",
       "candidate": "UNSIGNED_SIMULATOR_APP",
-      "physical_validation": "NOT_TESTED",
+      "physical_validation": "PARTIAL",
       "production_ready": false,
       "signing_distribution": "NOT_APPROVED"
     }
