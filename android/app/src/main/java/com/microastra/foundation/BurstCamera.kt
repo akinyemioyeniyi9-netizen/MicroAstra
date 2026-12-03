@@ -14,6 +14,8 @@ import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CameraMetadata
 import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.CaptureResult
+import android.hardware.camera2.TotalCaptureResult
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
@@ -37,6 +39,13 @@ class BurstCamera(context: Context, private val events: Events) {
 
         fun burst(frames: List<ByteArray>)
 
+        /**
+         * Optical geometry of the burst just delivered (sent before [burst]): camera id, digital zoom, the focus
+         * distance each frame reported (diopters, null when not reported) and the lens's closest focus in diopters
+         * (0 for fixed focus). Used to bind scale calibrations (B20) and plan focus sweeps (B21).
+         */
+        fun geometry(cameraId: String, zoom: Float, focusDiopters: List<Float?>, minimumFocusDiopters: Float) {}
+
         fun failed(message: String)
     }
 
@@ -54,6 +63,9 @@ class BurstCamera(context: Context, private val events: Events) {
     private var orientation = 0
     private var activeArray: Rect? = null
     private var zoom = 1f
+    private var lensId = ""
+    private var minimumFocusDiopters = 0f
+    private var focusValues = mutableListOf<Float?>()
     private var collected = mutableListOf<ByteArray>()
     private var requested = 0
     private var timeout: Runnable? = null
@@ -86,6 +98,8 @@ class BurstCamera(context: Context, private val events: Events) {
                 val manager = app.getSystemService(CameraManager::class.java)
                 val lens = LensChoice.choose(instrument, rearLenses(manager)) ?: error("No rear camera")
                 val chars = manager.getCameraCharacteristics(lens.id)
+                lensId = lens.id
+                minimumFocusDiopters = chars.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f
                 val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: error("Camera streams unavailable")
                 val jpeg = largest(map.getOutputSizes(ImageFormat.JPEG), 12_000_000L) ?: error("JPEG unavailable")
                 val aspect = jpeg.width.toDouble() / jpeg.height
@@ -171,8 +185,12 @@ class BurstCamera(context: Context, private val events: Events) {
         }
     }
 
-    /** Captures [count] standard JPEG originals in one burst; frames arrive through [Events.burst]. */
-    fun capture(count: Int) {
+    /**
+     * Captures [count] standard JPEG originals in one burst; frames arrive through [Events.burst]. With
+     * [focusDiopters] (one per frame) autofocus is switched off and each frame is taken at that manual focus
+     * distance (a focus sweep, B21); otherwise continuous autofocus is used.
+     */
+    fun capture(count: Int, focusDiopters: List<Float>? = null) {
         camera.post {
             val token = generation
             val d = device
@@ -183,21 +201,33 @@ class BurstCamera(context: Context, private val events: Events) {
                 return@post
             }
             collected = mutableListOf()
+            focusValues = mutableListOf()
             requested = count
             ui { events.status("Hold steady…", false); events.progress(0, count) }
             val limit = Runnable { if (token == generation && requested > 0) { requested = 0; collected = mutableListOf(); ui { events.failed("Capture timed out. Try again.") }; repeatPreview() } }
             timeout = limit
             camera.postDelayed(limit, 10_000L + 2_000L * count)
             try {
-                val request = d.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
+                fun request(manualFocus: Float?) = d.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE).apply {
                     addTarget(r.surface)
                     set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
-                    set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    if (manualFocus == null) {
+                        set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_PICTURE)
+                    } else {
+                        set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_OFF)
+                        set(CaptureRequest.LENS_FOCUS_DISTANCE, manualFocus)
+                    }
                     set(CaptureRequest.JPEG_ORIENTATION, orientation)
                     set(CaptureRequest.JPEG_QUALITY, 95.toByte())
                     crop()?.let { set(CaptureRequest.SCALER_CROP_REGION, it) }
                 }.build()
-                s.captureBurst(List(count) { request }, object : CameraCaptureSession.CaptureCallback() {
+                val sweep = focusDiopters?.takeIf { it.size == count && minimumFocusDiopters > 0f }
+                val requests = if (sweep == null) List(count) { request(null) } else sweep.map { request(it.coerceIn(0f, minimumFocusDiopters)) }
+                s.captureBurst(requests, object : CameraCaptureSession.CaptureCallback() {
+                    override fun onCaptureCompleted(session: CameraCaptureSession, request: CaptureRequest, result: TotalCaptureResult) {
+                        if (token == generation && requested > 0) focusValues.add(result.get(CaptureResult.LENS_FOCUS_DISTANCE))
+                    }
+
                     override fun onCaptureFailed(session: CameraCaptureSession, request: CaptureRequest, failure: CaptureFailure) {
                         if (token == generation && requested > 0) abortBurst("A frame failed to capture. Try again.")
                     }
@@ -230,9 +260,18 @@ class BurstCamera(context: Context, private val events: Events) {
                 timeout?.let { t -> camera.removeCallbacks(t) }
                 timeout = null
                 val frames = collected.toList()
+                // Results normally arrive before their images; a frame whose result is missing counts as "not reported".
+                val focus = List(frames.size) { i -> focusValues.getOrNull(i) }
+                val id = lensId
+                val z = zoom
+                val closest = minimumFocusDiopters
                 requested = 0
                 collected = mutableListOf()
-                ui { events.burst(frames); events.status("Live preview. Nothing is saved until you capture.", true) }
+                ui {
+                    events.geometry(id, z, focus, closest)
+                    events.burst(frames)
+                    events.status("Live preview. Nothing is saved until you capture.", true)
+                }
             }
         }
     }

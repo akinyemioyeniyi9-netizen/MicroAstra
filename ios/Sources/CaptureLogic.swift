@@ -135,10 +135,13 @@ public struct ProvenanceInput {
     public var failedFrame: Int?
     public var resultWidth: Int?
     public var resultHeight: Int?
+    /// B20: optical geometry of the burst; nil when the camera did not report it (and for synthetic previews).
+    public var geometry: CaptureGeometry?
 
     public init(instrument: Instrument, createdMillis: Int64, platform: String, mode: CaptureMode, lens: String,
                 framesRequested: Int, originals: [(bytes: Int, sha256: String)], engineAbi: Int?, engineStatus: String?,
-                workingWidth: Int?, workingHeight: Int?, shifts: [[Int]]?, failedFrame: Int?, resultWidth: Int?, resultHeight: Int?) {
+                workingWidth: Int?, workingHeight: Int?, shifts: [[Int]]?, failedFrame: Int?, resultWidth: Int?, resultHeight: Int?,
+                geometry: CaptureGeometry? = nil) {
         self.instrument = instrument
         self.createdMillis = createdMillis
         self.platform = platform
@@ -154,6 +157,7 @@ public struct ProvenanceInput {
         self.failedFrame = failedFrame
         self.resultWidth = resultWidth
         self.resultHeight = resultHeight
+        self.geometry = geometry
     }
 }
 
@@ -202,6 +206,7 @@ public enum Provenance {
             + "\"platform\":\(str(p.platform)),\"capture_mode\":\(str(p.mode.key)),\"lens\":\(str(p.lens)),"
             + "\"frames_requested\":\(p.framesRequested),\"frames_captured\":\(p.originals.count),\"engine\":\(engine),"
             + "\"shifts_px\":\(shifts),\"failed_frame\":\(num(p.failedFrame)),\"result\":\(result),"
-            + "\"originals\":[\(originals)],\"limitations\":\(str(limitations))}"
+            + "\"originals\":[\(originals)],\"limitations\":\(str(limitations))"
+            + (p.geometry.map { ",\"geometry\":\($0.json())" } ?? "") + "}"
     }
 }
