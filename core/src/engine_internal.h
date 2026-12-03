@@ -10,6 +10,8 @@ struct ma_context {
 };
 
 namespace microastra {
-inline bool cancelled(const ma_context *ctx) { return ctx->cancelled.load(); }
+inline bool cancelled(const ma_context *ctx) {
+    return ctx->cancelled.load();
+}
 }  // namespace microastra
 #endif

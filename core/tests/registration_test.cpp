@@ -44,8 +44,9 @@ std::vector<uint8_t> shifted(const std::vector<uint8_t> &src, uint32_t w, uint32
 }
 
 ma_frame_v1 frame(const std::vector<uint8_t> &px, uint32_t w, uint32_t h) {
-    return ma_frame_v1{sizeof(ma_frame_v1), MA_ABI_VERSION, w, h, MA_FORMAT_GRAY8,
-                       MA_COLOUR_LINEAR_GRAY, w, px.size(), px.data(), MA_TIMESTAMP_UNKNOWN, 0};
+    return ma_frame_v1{sizeof(ma_frame_v1), MA_ABI_VERSION,        w, h,
+                       MA_FORMAT_GRAY8,     MA_COLOUR_LINEAR_GRAY, w, px.size(),
+                       px.data(),           MA_TIMESTAMP_UNKNOWN,  0};
 }
 
 }  // namespace
@@ -122,7 +123,8 @@ int main() {
         CHECK(info.dx[2] == -2 && info.dy[2] == 1);
         for (uint32_t y = 0; y < oh; ++y)
             for (uint32_t x = 0; x < ow; ++x)
-                CHECK(stacked[static_cast<size_t>(y) * ow + x] == ref[static_cast<size_t>(y + r) * w + x + r]);
+                CHECK(stacked[static_cast<size_t>(y) * ow + x] ==
+                      ref[static_cast<size_t>(y + r) * w + x + r]);
 
         // Mean rounds half up: (10 + 11) / 2 -> 11.
         std::vector<uint8_t> p(static_cast<size_t>(w) * h), q(static_cast<size_t>(w) * h);
@@ -136,18 +138,23 @@ int main() {
         CHECK(stacked[0] == static_cast<uint8_t>((2 * (p[r * w + r] + q[r * w + r]) + 2) / 4));
 
         // Buffer too small, bad counts, ambiguous frame and overlapping output are rejected.
-        CHECK(ma_aligned_stack_gray8(ctx, frames, 3, r, stacked.data(), stacked.size() - 1, &info) == MA_BUFFER_TOO_SMALL);
-        CHECK(ma_aligned_stack_gray8(ctx, frames, 1, r, stacked.data(), stacked.size(), &info) == MA_INVALID_ARGUMENT);
-        CHECK(ma_aligned_stack_gray8(ctx, frames, 9, r, stacked.data(), stacked.size(), &info) == MA_INVALID_ARGUMENT);
+        CHECK(ma_aligned_stack_gray8(ctx, frames, 3, r, stacked.data(), stacked.size() - 1, &info) ==
+              MA_BUFFER_TOO_SMALL);
+        CHECK(ma_aligned_stack_gray8(ctx, frames, 1, r, stacked.data(), stacked.size(), &info) ==
+              MA_INVALID_ARGUMENT);
+        CHECK(ma_aligned_stack_gray8(ctx, frames, 9, r, stacked.data(), stacked.size(), &info) ==
+              MA_INVALID_ARGUMENT);
         const std::vector<uint8_t> flat(static_cast<size_t>(w) * h, 90);
         const auto ff = frame(flat, w, h);
         const ma_frame_v1 *flats[] = {&ff, &ff};
-        CHECK(ma_aligned_stack_gray8(ctx, flats, 2, r, stacked.data(), stacked.size(), &info) == MA_AMBIGUOUS);
+        CHECK(ma_aligned_stack_gray8(ctx, flats, 2, r, stacked.data(), stacked.size(), &info) ==
+              MA_AMBIGUOUS);
         CHECK(info.failed_frame == 1);
         std::vector<uint8_t> shared = ref;
         const auto fs = frame(shared, w, h);
         const ma_frame_v1 *overlap[] = {&fs, &fa};
-        CHECK(ma_aligned_stack_gray8(ctx, overlap, 2, r, shared.data(), shared.size(), &info) == MA_INVALID_ARGUMENT);
+        CHECK(ma_aligned_stack_gray8(ctx, overlap, 2, r, shared.data(), shared.size(), &info) ==
+              MA_INVALID_ARGUMENT);
     }
 
     // Cancellation is honoured before any work and leaves outputs reset.

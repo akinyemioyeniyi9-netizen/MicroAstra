@@ -19,9 +19,17 @@ bool copy_frame(JNIEnv *env, jbyteArray array, jint width, jint height, std::vec
 }
 
 ma_frame_v1 frame(const std::vector<uint8_t> &px, jint width, jint height) {
-    return ma_frame_v1{sizeof(ma_frame_v1), MA_ABI_VERSION, static_cast<uint32_t>(width),
-                       static_cast<uint32_t>(height), MA_FORMAT_GRAY8, MA_COLOUR_LINEAR_GRAY,
-                       static_cast<size_t>(width), px.size(), px.data(), MA_TIMESTAMP_UNKNOWN, 0};
+    return ma_frame_v1{sizeof(ma_frame_v1),
+                       MA_ABI_VERSION,
+                       static_cast<uint32_t>(width),
+                       static_cast<uint32_t>(height),
+                       MA_FORMAT_GRAY8,
+                       MA_COLOUR_LINEAR_GRAY,
+                       static_cast<size_t>(width),
+                       px.size(),
+                       px.data(),
+                       MA_TIMESTAMP_UNKNOWN,
+                       0};
 }
 
 struct Context {
@@ -36,7 +44,8 @@ extern "C" JNIEXPORT jint JNICALL Java_com_microastra_foundation_EngineBridge_ab
     return static_cast<jint>(ma_abi_version());
 }
 
-extern "C" JNIEXPORT jlong JNICALL Java_com_microastra_foundation_EngineBridge_capabilityFlags(JNIEnv *, jobject) {
+extern "C" JNIEXPORT jlong JNICALL Java_com_microastra_foundation_EngineBridge_capabilityFlags(JNIEnv *,
+                                                                                               jobject) {
     uint64_t flags = 0;
     return ma_query_capabilities(MA_ABI_VERSION, &flags) == MA_OK ? static_cast<jlong>(flags) : 0;
 }
@@ -46,7 +55,8 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_microastra_foundation_EngineBrid
     JNIEnv *env, jobject, jbyteArray reference, jbyteArray moving, jint width, jint height, jint radius) {
     jint result[3] = {MA_INVALID_ARGUMENT, 0, 0};
     std::vector<uint8_t> a, b;
-    if (radius > 0 && copy_frame(env, reference, width, height, a) && copy_frame(env, moving, width, height, b)) {
+    if (radius > 0 && copy_frame(env, reference, width, height, a) &&
+        copy_frame(env, moving, width, height, b)) {
         Context context;
         if (!context.ctx) {
             result[0] = MA_OUT_OF_MEMORY;
@@ -65,7 +75,8 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_microastra_foundation_EngineBrid
     return array;
 }
 
-// Writes the stacked image into `output`; returns {status, width, height, failedFrame, dx0, dy0, dx1, dy1, ...}.
+// Writes the stacked image into `output`; returns {status, width, height, failedFrame, dx0, dy0, dx1, dy1,
+// ...}.
 extern "C" JNIEXPORT jintArray JNICALL Java_com_microastra_foundation_EngineBridge_nativeAlignedStack(
     JNIEnv *env, jobject, jobjectArray frames, jint width, jint height, jint radius, jbyteArray output) {
     const jsize count = frames ? env->GetArrayLength(frames) : 0;
@@ -84,8 +95,10 @@ extern "C" JNIEXPORT jintArray JNICALL Java_com_microastra_foundation_EngineBrid
         std::vector<ma_frame_v1> views;
         std::vector<const ma_frame_v1 *> pointers;
         views.reserve(pixels.size());
-        for (const auto &p : pixels) views.push_back(frame(p, width, height));
-        for (const auto &v : views) pointers.push_back(&v);
+        for (const auto &p : pixels)
+            views.push_back(frame(p, width, height));
+        for (const auto &v : views)
+            pointers.push_back(&v);
         std::vector<uint8_t> stacked(static_cast<size_t>(env->GetArrayLength(output)));
         ma_stack_v1 info{};
         info.struct_size = sizeof info;

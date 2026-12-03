@@ -42,8 +42,8 @@ ma_status check_pair(const ma_frame_v1 *a, const ma_frame_v1 *b, uint32_t radius
 }
 
 // Registration without output-struct handling; shared by the public entry points.
-ma_status register_pair(ma_context *ctx, const ma_frame_v1 *ref, const ma_frame_v1 *mov,
-                        uint32_t radius, ma_registration_v1 *result) {
+ma_status register_pair(ma_context *ctx, const ma_frame_v1 *ref, const ma_frame_v1 *mov, uint32_t radius,
+                        ma_registration_v1 *result) {
     const int32_t r = static_cast<int32_t>(radius);
     const uint32_t x0 = radius, x1 = ref->width - radius;
     const uint32_t y0 = radius, y1 = ref->height - radius;
@@ -58,8 +58,8 @@ ma_status register_pair(ma_context *ctx, const ma_frame_v1 *ref, const ma_frame_
                 const uint8_t *a = pixel_row(ref, y);
                 const uint8_t *b = pixel_row(mov, static_cast<uint32_t>(static_cast<int32_t>(y) + dy));
                 for (uint32_t x = x0; x < x1; ++x) {
-                    const int32_t d = static_cast<int32_t>(a[x]) -
-                                      static_cast<int32_t>(b[static_cast<int32_t>(x) + dx]);
+                    const int32_t d =
+                        static_cast<int32_t>(a[x]) - static_cast<int32_t>(b[static_cast<int32_t>(x) + dx]);
                     sse += static_cast<uint64_t>(d * d);
                 }
             }
@@ -107,9 +107,9 @@ extern "C" ma_status ma_register_translation_gray8(ma_context *ctx, const ma_fra
     return r;
 }
 
-extern "C" ma_status ma_aligned_stack_gray8(ma_context *ctx, const ma_frame_v1 *const *frames,
-                                            uint32_t count, uint32_t radius, uint8_t *out_pixels,
-                                            size_t out_capacity, ma_stack_v1 *info) {
+extern "C" ma_status ma_aligned_stack_gray8(ma_context *ctx, const ma_frame_v1 *const *frames, uint32_t count,
+                                            uint32_t radius, uint8_t *out_pixels, size_t out_capacity,
+                                            ma_stack_v1 *info) {
     if (!info || info->struct_size < sizeof(ma_stack_v1) || info->abi_version != MA_ABI_VERSION)
         return MA_INVALID_ARGUMENT;
     ma_stack_v1 empty{};

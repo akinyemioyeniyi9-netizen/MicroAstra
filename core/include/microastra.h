@@ -16,7 +16,16 @@ extern "C" {
 #define MA_COLOUR_LINEAR_GRAY 1u
 #define MA_TIMESTAMP_UNKNOWN INT64_C(-1)
 typedef uint32_t ma_status;
-enum { MA_OK=0, MA_INVALID_ARGUMENT=1, MA_UNSUPPORTED=2, MA_OVERFLOW=3, MA_BUFFER_TOO_SMALL=4, MA_CANCELLED=5, MA_OUT_OF_MEMORY=6, MA_AMBIGUOUS=7 };
+enum {
+    MA_OK = 0,
+    MA_INVALID_ARGUMENT = 1,
+    MA_UNSUPPORTED = 2,
+    MA_OVERFLOW = 3,
+    MA_BUFFER_TOO_SMALL = 4,
+    MA_CANCELLED = 5,
+    MA_OUT_OF_MEMORY = 6,
+    MA_AMBIGUOUS = 7
+};
 typedef struct ma_context ma_context;
 typedef struct {
     uint32_t struct_size, abi_version, width, height, pixel_format, colour_space;
@@ -38,7 +47,7 @@ ma_status ma_context_create(ma_context **out);
 void ma_context_destroy(ma_context *ctx);
 void ma_context_cancel(ma_context *ctx);
 ma_status ma_validate_frame(const ma_frame_v1 *frame);
-ma_status ma_reference_summary(ma_context *ctx,const ma_frame_v1 *frame,ma_summary_v1 *out);
+ma_status ma_reference_summary(ma_context *ctx, const ma_frame_v1 *frame, ma_summary_v1 *out);
 /* B5 restricted reference extension; existing ABI v1 layout unchanged.
  * B19 adds integer-translation registration and aligned mean stacking (below).
  * No optical reconstruction, RAW fusion, calibration or GPU support. */
@@ -62,7 +71,8 @@ ma_status ma_reference_operation_status(uint32_t requested_abi, uint32_t operati
  * Caller owns both input buffers through completion; no outputs are images.
  * Output must not overlap either input. All fields reset on failure after output validation.
  * No assertion that images are aligned, calibrated, or represent ground truth. */
-ma_status ma_compare_gray8(ma_context *ctx,const ma_frame_v1 *first,const ma_frame_v1 *second,ma_comparison_v1 *out);
+ma_status ma_compare_gray8(ma_context *ctx, const ma_frame_v1 *first, const ma_frame_v1 *second,
+                           ma_comparison_v1 *out);
 /* B19: integer-translation registration and aligned mean stacking on GRAY8 frames.
  * Ported from the B18 Python reference (validation/b18/imaging.py), which stays as the
  * test oracle. Synthetic-tested only: no claim of accuracy on real optics, no sub-pixel
@@ -71,10 +81,10 @@ ma_status ma_compare_gray8(ma_context *ctx,const ma_frame_v1 *first,const ma_fra
 #define MA_STACK_MAX_FRAMES 8u
 typedef struct {
     uint32_t struct_size, abi_version;
-    int32_t dx, dy;           /* moving(x+dx, y+dy) best matches reference(x, y) */
-    uint64_t best_sse;        /* sum of squared 8-bit differences at the best shift */
-    uint64_t second_sse;      /* next-best candidate, used for the ambiguity test */
-    uint64_t support_pixels;  /* interior pixels compared for every candidate */
+    int32_t dx, dy;          /* moving(x+dx, y+dy) best matches reference(x, y) */
+    uint64_t best_sse;       /* sum of squared 8-bit differences at the best shift */
+    uint64_t second_sse;     /* next-best candidate, used for the ambiguity test */
+    uint64_t support_pixels; /* interior pixels compared for every candidate */
 } ma_registration_v1;
 /* Exhaustive search over |dx|,|dy| <= radius (1..MA_REGISTRATION_MAX_RADIUS) on the shared
  * interior [radius, size-radius). Ties break on (sse, dx, dy). Returns MA_AMBIGUOUS, with the
@@ -82,13 +92,12 @@ typedef struct {
  * prototype margin of 1e-5 in normalised mean squared error. Frames must share geometry and
  * colour label. All outputs reset on failure after output validation. */
 ma_status ma_register_translation_gray8(ma_context *ctx, const ma_frame_v1 *reference,
-                                        const ma_frame_v1 *moving, uint32_t radius,
-                                        ma_registration_v1 *out);
+                                        const ma_frame_v1 *moving, uint32_t radius, ma_registration_v1 *out);
 typedef struct {
     uint32_t struct_size, abi_version;
     uint32_t frame_count, width, height; /* output geometry: input size minus 2*radius */
     int32_t dx[MA_STACK_MAX_FRAMES], dy[MA_STACK_MAX_FRAMES];
-    uint32_t failed_frame;               /* index of the frame that could not be registered */
+    uint32_t failed_frame; /* index of the frame that could not be registered */
 } ma_stack_v1;
 /* Registers frames[1..count) to frames[0], then writes the rounded (half up) mean of the
  * aligned interior to out_pixels as a tightly packed GRAY8 image. count is 2..MA_STACK_MAX_FRAMES.
