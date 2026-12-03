@@ -2,7 +2,10 @@
 
 Scope: one corrective change set, approved by the Sponsor on 2 December 2026, that fixes what the
 engineering review (2 December 2026, `main` at 880df65) found wrong against the Project Mandate.
-No new features, no camera activation, no scientific claims, no new runtime dependencies, £0.
+On 3 December 2026 the Sponsor extended the same pull request to the full capture path on both
+phones (live camera, shared engine, saved result). No scientific claims, no new runtime
+dependencies, £0. The camera turns on in development builds only, and only when the Sponsor
+merges (see item 9).
 
 ## What changed
 
@@ -35,23 +38,45 @@ No new features, no camera activation, no scientific claims, no new runtime depe
    on all C and C++), `ruff.toml` (Pyflakes on all Python except the archived B2 scripts),
    Android Lint in CI, an ASan/UBSan job, `age` pinned by SHA-256 in the two delivery workflows,
    and the B18 checks running on every pull request.
+9. **Capture path on both phones (3 December 2026).**
+   - Engine: `ma_burst_stack_gray8` registers handheld bursts in two levels (4x box-reduced
+     coarse pass, then full-resolution refinement, radius 4 each, up to ±20 px in total) and
+     mean-stacks the overlap. Python oracle parity and a shared fixture
+     (`shared/conformance/engine_burst.json`) run on host, Android JVM and Swift.
+   - Shared rules (`CaptureLogic.kt` / `.swift`, cases in `app_logic.json`): capture modes,
+     BT.601 integer grey working copy (longest side 1024), lens choice (Microscope: closest
+     focus; Telescope: longest focal length), camera start gate, and byte-identical
+     provenance JSON (`microastra.result.v1`).
+   - Storage: one result set per capture (`<name>.result/` with every original JPEG unchanged,
+     `result.png` when stacked, `provenance.json`), committed by rename; one delete removes it.
+   - Android: `BurstCamera.kt` (Camera2 on its own thread, JPEG burst, 1x/2x digital crop),
+     `ResultProcessor.kt`, `CaptureFlow.kt`. iOS: `BurstCamera` in `StandardCamera.swift`
+     (AVFoundation, sequential JPEG captures), `ResultProcessor.swift` (also run by `swift
+     test`), `CaptureFlow.swift`.
+   - Screens follow the mock-ups: mode, Sun check before every Telescope camera session, live
+     camera with preview and shutter on one non-scrolling screen, result, Laboratory grid.
+   - Gate: debug builds carry the camera under `camera_activation_record` in
+     `validation/b15/restricted_readiness.json` (development builds only, Sponsor, effective on
+     merge). Release builds stay off; the checks still fail closed.
 
 ## Evidence classes
 
 - Host (Linux, CI and local): C++ tests, sanitizers, Python oracle parity, Kotlin JVM tests with
   the real JNI engine.
 - macOS (CI): `swift test` including the engine fixture; iOS builds are simulator or unsigned.
+- Simulator and emulator (CI): screenshots of every screen, including the Sun check, the camera
+  layout with a labelled placeholder, and a result screen made by the real engine from a labelled
+  synthetic pattern. Simulators and CI emulators have no usable camera.
 - Physical device: only the Sponsor's Bundle 16 iPhone 15 check above. Nothing in this bundle
-  has been run on a phone.
+  has been run on a phone; the live camera, burst capture, stacking of real frames, saving and
+  deleting all need the Sponsor's phone checks listed in the pull request.
 
 ## Not done here (later bundles)
 
-- Camera to engine on a phone: decoding stored JPEGs to GRAY8, running registration and stacking
-  on a real burst, storing the result next to the untouched original with provenance.
 - Phase correlation, adaptive registration (B18.1, `validation/b17/CameraLab.swift`) and focus
   stacking are not yet in the engine.
-- Android camera session still runs on the main looper (`StandardCamera.kt`); move it to a
-  camera thread when the camera is activated.
+- RAW capture, manual focus and exposure, torch, video, focus stacking, sub-pixel or rotation
+  registration, calibration and measurement, celestial identification and AI are not built.
 - Kotlin and Swift formatter enforcement (ktlint, swift-format) and splitting `MainActivity.kt`.
 - `ui-preview.yml` still downloads Gradle directly; switch it to the wrapper.
 - `ios-app` CI stays on `macos-26-intel`; return to arm64 when capacity allows.
