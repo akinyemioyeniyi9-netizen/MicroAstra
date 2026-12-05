@@ -1,0 +1,11 @@
+# C and C++ formatting for the shared engine, JNI bridge and host research tools (B19).
+# CI checks with clang-format 18.1.8 (pinned via pip); run the same version locally.
+BasedOnStyle: Google
+IndentWidth: 4
+ColumnLimit: 110
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+DerivePointerAlignment: false
+PointerAlignment: Right
+SortIncludes: Never

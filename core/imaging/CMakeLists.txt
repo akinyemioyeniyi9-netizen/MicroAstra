@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 project(MicroAstraImaging LANGUAGES CXX)
-find_package(OpenCV 4.13.0 EXACT REQUIRED COMPONENTS core imgproc features2d calib3d video)
+find_package(OpenCV 4.13.0 EXACT CONFIG REQUIRED COMPONENTS core imgproc features2d calib3d video)
 add_library(ma_imaging STATIC registration.cpp)
 target_include_directories(ma_imaging PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ${OpenCV_INCLUDE_DIRS})
 target_compile_features(ma_imaging PUBLIC cxx_std_20)

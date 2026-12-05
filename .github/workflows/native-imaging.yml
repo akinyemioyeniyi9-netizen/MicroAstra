@@ -24,5 +24,17 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Prepare exact PR25 formatting on the validation copy
+        # The transferred source will be checked against the same pinned formatter on PR25.
+        run: |
+          python3 -m venv "$RUNNER_TEMP/native-format"
+          printf '%s\n' 'clang-format==18.1.8 --hash=sha256:2de122b8aa78ba49e326f974131caab2c79f4ae877c227cd4e3e5d82a98d21e5' > "$RUNNER_TEMP/native-format.txt"
+          "$RUNNER_TEMP/native-format/bin/pip" install --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/native-format.txt"
+          "$RUNNER_TEMP/native-format/bin/clang-format" -i core/imaging/registration.cpp core/imaging/registration.hpp core/imaging/registration_controls.hpp core/imaging/registration_test.cpp
+          "$RUNNER_TEMP/native-format/bin/clang-format" --dry-run --Werror core/imaging/registration.cpp core/imaging/registration.hpp core/imaging/registration_controls.hpp core/imaging/registration_test.cpp
+          # Preserve the exact candidate for transfer, not a claim of a native test pass.
+          for f in core/imaging/registration.cpp core/imaging/registration.hpp core/imaging/registration_controls.hpp core/imaging/registration_test.cpp; do
+            echo "=====BEGIN $f====="; base64 -w 3000 "$f"; echo "=====END $f====="
+          done
       - name: Build pinned OpenCV and execute native imaging controls
         run: bash core/imaging/build_host.sh "$RUNNER_TEMP/ma-native"
