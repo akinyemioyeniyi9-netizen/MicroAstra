@@ -7,7 +7,8 @@ What it blocks:
     Release configuration must keep the switch off);
   * a development build that opens the camera before camera_activation_authorised, and an
     authorisation without a camera_activation_record limited to development builds (B19: the
-    Sponsor's 3 Dec 2026 instruction, effective only when the Sponsor merges it);
+    Sponsor's 3 Dec 2026 instruction, with the 5 Dec Sponsor-authorised
+    private PR25 iPhone pre-merge validation exception);
   * scientific claims: no scientific target may be recorded as PASS while
     scientific_activation_authorised is false;
   * unevidenced results: every recorded PASS/FAIL needs device, build and evidence

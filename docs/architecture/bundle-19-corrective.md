@@ -80,3 +80,7 @@ merges (see item 9).
 - Kotlin and Swift formatter enforcement (ktlint, swift-format) and splitting `MainActivity.kt`.
 - `ui-preview.yml` still downloads Gradle directly; switch it to the wrapper.
 - `ios-app` CI stays on `macos-26-intel`; return to arm64 when capacity allows.
+
+## Sponsor-authorised private pre-merge iPhone validation (5 December 2026)
+
+The Sponsor directed physical testing before merge. The existing encrypted personal preview workflow allows the PR25 branch only for the repository owner's manual dispatch, with exact reviewed SHA and personal-only confirmation, and retains its private encryption and package checks. This is a narrow delivery exception to the earlier effective-on-merge wording, not production or scientific activation. Release camera remains disabled. Physical tests and measured performance remain NOT TESTED until the Sponsor reports results. No OpenCV production integration is claimed by this change.
