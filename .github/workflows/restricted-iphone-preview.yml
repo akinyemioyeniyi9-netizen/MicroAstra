@@ -7,15 +7,10 @@ on:
         required: true
         type: string
       personal_only:
-        description: 'Confirm private personal engineering testing only; no scientific use or redistribution'
+        description: 'Confirm personal interface testing only; no scientific use or redistribution'
         required: true
         type: boolean
         default: false
-      expected_sha:
-        description: 'Exact reviewed 40-character commit SHA (required for PR25 before merge)'
-        required: false
-        type: string
-        default: ''
 permissions:
   contents: read
 concurrency:
@@ -23,24 +18,13 @@ concurrency:
   cancel-in-progress: false
 jobs:
   package:
-    if: ${{ inputs.personal_only && github.repository == 'akinyemioyeniyi9-netizen/MicroAstra' && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/bundle-19/mandate-corrective' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner)) }}
+    if: ${{ github.ref == 'refs/heads/main' && inputs.personal_only && github.repository == 'akinyemioyeniyi9-netizen/MicroAstra' }}
     runs-on: macos-15-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Verify exact authorised source before packaging
-        env:
-          EXPECTED_SHA: ${{ inputs.expected_sha }}
-          ACTOR: ${{ github.actor }}
-          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
-          OWNER: ${{ github.repository_owner }}
-          PERSONAL_ONLY: ${{ inputs.personal_only }}
-        run: |
-          python3 validation/b16/preview_authorisation.py
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          echo "Exact source commit: $GITHUB_SHA"
       - name: Validate recipient and prepare encryption
         env:
           RECIPIENT: ${{ inputs.recipient }}

@@ -8,9 +8,9 @@
   "camera_activation_record": {
     "scope": "DEVELOPMENT_BUILDS_ONLY",
     "authorised_by": "Sponsor",
-    "instruction_date": "2026-12-05",
-    "instruction": "Sponsor, 3 December 2026: finish the app build in PR 25, live camera into shared engine and saved result on both phones. Sponsor, 5 December 2026: then do physical-device testing before merging.",
-    "effective_on": "Sponsor-authorised private iPhone Debug validation from PR25 before merge, via restricted encrypted preview workflow with exact SHA; other delivery remains effective on Sponsor merge. No public or production camera activation.",
+    "instruction_date": "2026-12-03",
+    "instruction": "Finish the app build in PR 25: live camera into the shared engine and a saved result on both phones.",
+    "effective_on": "Sponsor merge of the pull request that sets this flag",
     "release_builds": "Camera stays off (Android release build type and iOS Release configuration).",
     "safety": "Sun safety confirmation before every Telescope camera session; solar observation excluded."
   },
