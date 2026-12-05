@@ -3,8 +3,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import java.nio.file.Files
 class ScientificIntegrityTest {
-    @Test fun everyScientificOutputRemainsUnavailable(){
-        for(o in ScientificOutput.entries)for(i in ImageOrigin.entries)assertFalse(ScientificIntegrity.outputAvailable(o,i))
+    // Output restrictions are checked once, for both platforms, in SharedConformanceTest.
+    @Test fun originLabels(){
         assertEquals(ImageOrigin.SYNTHETIC,ScientificIntegrity.origin(false))
         assertEquals(ImageOrigin.LOCAL_UNVERIFIED,ScientificIntegrity.origin(true))
     }

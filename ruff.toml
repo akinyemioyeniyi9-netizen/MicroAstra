@@ -1,0 +1,14 @@
+# Python lint for validation and design scripts (B19). Pyflakes (F) catches real defects such
+# as undefined names and unused imports; E9 catches syntax errors. Style rules are not enforced
+# on the existing dense scripts to keep this change reviewable.
+target-version = "py311"
+line-length = 140
+extend-exclude = ["validation/b02"]  # archived B2 evidence, reproduced byte-for-byte by its own workflow
+
+[lint]
+select = ["F", "E9"]
+
+[lint.per-file-ignores]
+# B18 experiments use star imports from the oracle module by design.
+"validation/b18/benchmark.py" = ["F403", "F405"]
+"validation/b18/test_imaging.py" = ["F403", "F405"]

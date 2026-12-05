@@ -7,9 +7,22 @@ enum class LaboratoryFilter { ALL, MICROSCOPE, TELESCOPE;
 }
 object LaboratoryRecord {
     const val MAX_NOTE_UNITS=500
-    fun boundedNote(text:String):String {
-        val prefix=text.take(MAX_NOTE_UNITS)
-        return if(prefix.lastOrNull()?.isHighSurrogate()==true)prefix.dropLast(1) else prefix
+    /**
+     * Keeps whole user-perceived characters within [MAX_NOTE_UNITS] UTF-16 units, matching iOS
+     * (shared/conformance/app_logic.json, note_bounding). Never splits a surrogate pair or
+     * separates a combining accent from its base letter.
+     */
+    fun boundedNote(text:String,maxUnits:Int=MAX_NOTE_UNITS):String {
+        if(text.length<=maxUnits)return text
+        val breaks=java.text.BreakIterator.getCharacterInstance()
+        breaks.setText(text)
+        var end=0
+        while(true){
+            val next=breaks.next()
+            if(next==java.text.BreakIterator.DONE||next>maxUnits)break
+            end=next
+        }
+        return text.substring(0,end)
     }
     fun history(items:List<Observation>,filter:LaboratoryFilter)=items.filter{filter.accepts(it.instrument)}.sortedWith(compareByDescending<Observation>{it.createdMillis}.thenBy{it.id})
     fun report(item:Observation,note:String):String = listOf(

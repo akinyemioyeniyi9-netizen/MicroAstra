@@ -30,9 +30,6 @@ object MicroscopyReadiness {
 }
 object MicroscopyNote {
     const val MAX_LENGTH=500
-    fun bounded(text:String):String {
-        // Bound UTF-16 storage without leaving a split surrogate pair.
-        val value=text.take(MAX_LENGTH)
-        return if(value.lastOrNull()?.isHighSurrogate()==true)value.dropLast(1)else value
-    }
+    // Same rule as laboratory notes: whole characters within the UTF-16 budget.
+    fun bounded(text:String):String=LaboratoryRecord.boundedNote(text,MAX_LENGTH)
 }

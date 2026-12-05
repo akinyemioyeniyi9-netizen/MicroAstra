@@ -8,23 +8,24 @@ import ImageIO
 
 // MARK: - Formatting
 
-enum InstrumentFormat {
-    /// Display zoom with one decimal place, e.g. "2.5×".
-    static func zoom(_ value: Double) -> String { String(format: "%.1f×", value) }
-    static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
-    /// Exposure time from nanoseconds in a readable unit with at most 3 significant figures.
-    static func exposure(ns: Double) -> String {
-        let (v, unit): (Double, String) = ns >= 1e9 ? (ns / 1e9, "s") : ns >= 1e6 ? (ns / 1e6, "ms") : ns >= 1e3 ? (ns / 1e3, "µs") : (ns, "ns")
-        return String(format: "%.3g %@", v, unit)
-    }
-    static func iso(_ value: Double) -> String { "ISO \(Int(value.rounded()))" }
-    static func date(_ millis: Int64) -> String {
-        Date(timeIntervalSince1970: Double(millis) / 1000).formatted(date: .abbreviated, time: .shortened)
-    }
-    static func bytes(_ count: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file) }
-}
-
 // MARK: - Thumbnails
+
+/// Lists stored originals and decodes thumbnails off the main actor; callers apply the result on the main actor.
+enum ObservationLoading {
+    struct Result { let items: [Observation]; let thumbs: [UUID: UIImage]; let failed: Bool }
+    static func load(_ store: ObservationStore, limit: Int, maxPixel: Int,
+                     where include: @escaping @Sendable (Observation) -> Bool = { _ in true }) async -> Result {
+        await Task.detached(priority: .userInitiated) { () -> Result in
+            guard let items = try? store.list().filter(include) else { return Result(items: [], thumbs: [:], failed: true) }
+            var thumbs: [UUID: UIImage] = [:]
+            for item in items.prefix(limit) { if let img = ObservationImages.thumbnail(item.url, maxPixel: maxPixel) { thumbs[item.id] = img } }
+            return Result(items: items, thumbs: thumbs, failed: false)
+        }.value
+    }
+    static func image(_ url: URL, maxPixel: Int) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) { () -> UIImage? in ObservationImages.thumbnail(url, maxPixel: maxPixel) }.value
+    }
+}
 
 enum ObservationImages {
     /// Downsampled, orientation-corrected preview of a stored original (never the original itself).

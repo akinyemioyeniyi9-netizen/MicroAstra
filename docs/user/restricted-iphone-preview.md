@@ -1,6 +1,6 @@
 # Bundle 16: restricted personal iPhone preview
 
-Status: proposed engineering increment, not device acceptance. Scope: Sponsor's own iPhone, iOS 16 or later, interface only. Bundle 15 remains authoritative for no production release, no distribution to others, no camera/scientific activation, no final stack lock, no OEM integration, no additional spend. All 42 B14 rows remain NOT_TESTED. Do not use for real observations, measurements or medical use. No Android changes or PR #17 changes.
+Status: proposed engineering increment, not device acceptance. Scope: Sponsor's own iPhone, iOS 16 or later, interface only. Bundle 15 remains authoritative for no production release, no distribution to others, no camera/scientific activation, no final stack lock, no OEM integration, no additional spend. B14 rows stay NOT_TESTED unless a device result is recorded with evidence (B19 recorded the Bundle 16 Sponsor check: validation/b16/iphone_device_results.json). Do not use for real observations, measurements or medical use. No Android changes or PR #17 changes.
 
 ## Build and secure delivery
 

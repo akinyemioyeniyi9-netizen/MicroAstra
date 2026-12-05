@@ -64,3 +64,6 @@ Thumbs.db
 design/generated/
 ios/App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 ios/App/Assets.xcassets/LaunchMark.imageset/*.png
+
+# Verified external native imaging dependencies (never commit binaries)
+validation/b17/.opencv/

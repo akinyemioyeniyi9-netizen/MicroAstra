@@ -1,19 +1,41 @@
 import Foundation
 import CryptoKit
 public enum Instrument: String, CaseIterable, Codable { case microscope = "Microscope", telescope = "Telescope" }
+/// A saved observation. `url` is what the Laboratory shows (the stacked result when there is one, otherwise the
+/// first original). Result sets keep every original untouched plus provenance.json; legacy single originals have
+/// no provenance file.
 public struct Observation: Identifiable, Equatable {
     public let id: UUID
     public let instrument: Instrument
     public let createdMillis: Int64
     public let url: URL
+    public var originals: [URL]
+    public var result: URL?
+    public var provenance: URL?
+    public init(id: UUID, instrument: Instrument, createdMillis: Int64, url: URL, originals: [URL]? = nil, result: URL? = nil, provenance: URL? = nil) {
+        self.id = id
+        self.instrument = instrument
+        self.createdMillis = createdMillis
+        self.url = url
+        self.originals = originals ?? [url]
+        self.result = result
+        self.provenance = provenance
+    }
 }
-public enum ObservationError: Error { case invalidJPEG, invalidDate, missing }
+public enum ObservationError: Error { case invalidJPEG, invalidDate, missing, invalidResult }
+// Identity (instrument, time, id) is encoded in the name: a single original "<name>.jpg" or a result-set directory
+// "<name>.result/" holding frame_N.jpg, optional result.png and provenance.json. One deletion removes everything.
 public final class ObservationStore {
     private let root: URL
-    public init(root: URL) { self.root = root }
-    public func save(instrument: Instrument, bytes: Data, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) throws -> Observation {
-        guard now >= 0 else { throw ObservationError.invalidDate }
-        guard bytes.count >= 4, bytes.prefix(2) == Data([255,216]), bytes.suffix(2) == Data([255,217]) else { throw ObservationError.invalidJPEG }
+    public init(root: URL) {
+        self.root = root
+        // Recover only our uncommitted result sets; never delete committed observations.
+        let pending = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+        for url in pending where url.lastPathComponent.hasSuffix(".result.pending") { try? FileManager.default.removeItem(at: url) }
+    }
+    private static func isJPEG(_ d: Data) -> Bool { d.count >= 4 && d.prefix(2) == Data([255, 216]) && d.suffix(2) == Data([255, 217]) }
+    private static func isPNG(_ d: Data) -> Bool { d.prefix(8) == Data([137, 80, 78, 71, 13, 10, 26, 10]) }
+    private func prepareRoot() throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         #if os(iOS)
         var localRoot = root
@@ -21,22 +43,71 @@ public final class ObservationStore {
         values.isExcludedFromBackup = true
         try localRoot.setResourceValues(values)
         #endif
+    }
+    private func write(_ data: Data, to url: URL) throws {
+        #if os(iOS)
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try data.write(to: url, options: .atomic)
+        #endif
+    }
+
+    /// Saves one capture as a result set: every original byte-for-byte, the stacked `resultPNG` when the engine
+    /// produced one, and `provenanceJSON`. Written to a pending directory and committed by one move.
+    public func saveResult(instrument: Instrument, originals: [Data], resultPNG: Data?, provenanceJSON: String, now: Int64) throws -> Observation {
+        guard now >= 0 else { throw ObservationError.invalidDate }
+        guard (1...EngineBridge.maxFrames).contains(originals.count), originals.allSatisfy(Self.isJPEG) else { throw ObservationError.invalidJPEG }
+        guard resultPNG.map(Self.isPNG) ?? true, provenanceJSON.hasPrefix("{"), provenanceJSON.hasSuffix("}") else { throw ObservationError.invalidResult }
+        try prepareRoot()
+        let id = UUID()
+        let name = "\(instrument.rawValue)_\(now)_\(id.uuidString).result"
+        let temp = root.appendingPathComponent(name + ".pending", isDirectory: true)
+        let target = root.appendingPathComponent(name, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
+        for (i, data) in originals.enumerated() { try write(data, to: temp.appendingPathComponent(Provenance.originalName(i))) }
+        if let png = resultPNG { try write(png, to: temp.appendingPathComponent("result.png")) }
+        try write(Data(provenanceJSON.utf8), to: temp.appendingPathComponent("provenance.json"))
+        try FileManager.default.moveItem(at: temp, to: target)
+        guard let saved = resultSet(target, id: id, instrument: instrument, created: now) else { throw ObservationError.missing }
+        return saved
+    }
+
+    private func resultSet(_ dir: URL, id: UUID, instrument: Instrument, created: Int64) -> Observation? {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isRegularFileKey]) else { return nil }
+        let frames = files.compactMap { url -> (Int, URL)? in
+            let name = url.lastPathComponent
+            guard name.hasPrefix("frame_"), name.hasSuffix(".jpg"), name.count == 11, let n = Int(name.dropFirst(6).prefix(1)),
+                  (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+            return (n, url.standardizedFileURL.resolvingSymlinksInPath())
+        }.sorted { $0.0 < $1.0 }.map { $0.1 }
+        guard let first = frames.first else { return nil }
+        let resultURL = dir.appendingPathComponent("result.png")
+        let provenanceURL = dir.appendingPathComponent("provenance.json")
+        let result = FileManager.default.fileExists(atPath: resultURL.path) ? resultURL.standardizedFileURL.resolvingSymlinksInPath() : nil
+        let provenance = FileManager.default.fileExists(atPath: provenanceURL.path) ? provenanceURL.standardizedFileURL.resolvingSymlinksInPath() : nil
+        return Observation(id: id, instrument: instrument, createdMillis: created, url: result ?? first, originals: frames, result: result, provenance: provenance)
+    }
+    public func save(instrument: Instrument, bytes: Data, now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) throws -> Observation {
+        guard now >= 0 else { throw ObservationError.invalidDate }
+        guard Self.isJPEG(bytes) else { throw ObservationError.invalidJPEG }
+        try prepareRoot()
         let id = UUID()
         let url = root.appendingPathComponent("\(instrument.rawValue)_\(now)_\(id.uuidString).jpg")
-        #if os(iOS)
-        try bytes.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-        #else
-        try bytes.write(to: url, options: .atomic)
-        #endif
+        try write(bytes, to: url)
         return Observation(id: id, instrument: instrument, createdMillis: now, url: url.standardizedFileURL.resolvingSymlinksInPath())
     }
     public func list() throws -> [Observation] {
         guard FileManager.default.fileExists(atPath: root.path) else { return [] }
-        return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isRegularFileKey,.isSymbolicLinkKey]).compactMap { url in
-            let v = try url.resourceValues(forKeys: [.isRegularFileKey,.isSymbolicLinkKey])
-            guard v.isRegularFile == true, v.isSymbolicLink != true, url.pathExtension == "jpg" else { return nil }
+        return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isRegularFileKey,.isDirectoryKey,.isSymbolicLinkKey]).compactMap { url in
+            let v = try url.resourceValues(forKeys: [.isRegularFileKey,.isDirectoryKey,.isSymbolicLinkKey])
+            guard v.isSymbolicLink != true, url.pathExtension == "jpg" || url.pathExtension == "result" else { return nil }
             let parts = url.deletingPathExtension().lastPathComponent.split(separator: "_")
             guard parts.count == 3, let instrument = Instrument(rawValue: String(parts[0])), let time = Int64(parts[1]), time >= 0, let id = UUID(uuidString: String(parts[2])) else { return nil }
+            if url.pathExtension == "result" {
+                return v.isDirectory == true ? resultSet(url, id: id, instrument: instrument, created: time) : nil
+            }
+            guard v.isRegularFile == true else { return nil }
             return Observation(id: id,instrument: instrument,createdMillis: time,url: url.standardizedFileURL.resolvingSymlinksInPath())
         }.sorted { $0.createdMillis > $1.createdMillis }
     }
@@ -60,11 +131,7 @@ public final class ObservationStore {
     }
     public func delete(id: UUID) throws {
         guard let item = try list().first(where: { $0.id == id }) else { throw ObservationError.missing }
-        try FileManager.default.removeItem(at: item.url)
-    }
-}
-public enum CaptureGate {
-    public static func canOpen(validationEnabled: Bool, acknowledged: Bool, permissionGranted: Bool, available: Bool) -> Bool {
-        validationEnabled && acknowledged && permissionGranted && available
+        let parent = item.url.deletingLastPathComponent()
+        try FileManager.default.removeItem(at: parent.pathExtension == "result" ? parent : item.url)
     }
 }

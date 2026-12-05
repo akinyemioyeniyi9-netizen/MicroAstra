@@ -1401,7 +1401,35 @@ private struct CameraLabView: View {
     }
 }
 
+#if targetEnvironment(simulator)
+// CI-only synthetic controls; does not instantiate CameraLabView or use any capture records.
+private struct NativeSimulatorControls: View {
+    @State private var status = "Running synthetic imaging controls"
+    var body: some View {
+        VStack(spacing: 20) {
+            Text("MicroAstra native imaging controls").font(.headline)
+            Text(status)
+            Text("Simulator synthetic fixtures only. Camera inactive. No optical claim.").font(.caption)
+        }.padding().task {
+            let passed = await Task.detached { MARegistrationBridge.runSimulatorControls() }.value
+            status = passed ? "PASS" : "FAIL"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("microastra-native-controls")
+            try? Data(status.utf8).write(to: url, options: .atomic)
+        }
+    }
+}
+#endif
 @main struct MicroAstraCameraLabApp: App {
-    var body: some Scene { WindowGroup { CameraLabView() } }
+    var body: some Scene {
+        WindowGroup {
+            #if targetEnvironment(simulator)
+            if ProcessInfo.processInfo.arguments.contains("-cameralab.nativeControls") {
+                NativeSimulatorControls()
+            } else { CameraLabView() }
+            #else
+            CameraLabView()
+            #endif
+        }
+    }
 }
 #endif

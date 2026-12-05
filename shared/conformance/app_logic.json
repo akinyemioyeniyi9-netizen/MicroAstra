@@ -1,0 +1,1448 @@
+{
+ "schema_version": 1,
+ "purpose": "Shared behaviour cases that the Android (Kotlin) and iOS (Swift) implementations must both pass. Pure app logic only; no device, optical or scientific claim.",
+ "instrument_format": {
+  "zoom": [
+   [
+    1.0,
+    "1.0×"
+   ],
+   [
+    2.5,
+    "2.5×"
+   ],
+   [
+    4.0,
+    "4.0×"
+   ]
+  ],
+  "percent": [
+   [
+    0.75,
+    "75%"
+   ],
+   [
+    1.0625,
+    "106%"
+   ],
+   [
+    1.25,
+    "125%"
+   ]
+  ],
+  "iso": [
+   [
+    49.6,
+    "ISO 50"
+   ],
+   [
+    800.0,
+    "ISO 800"
+   ]
+  ],
+  "exposure_ns": [
+   [
+    500.0,
+    "500 ns"
+   ],
+   [
+    1500.0,
+    "1.5 µs"
+   ],
+   [
+    13671.875,
+    "13.7 µs"
+   ],
+   [
+    4000000.0,
+    "4 ms"
+   ],
+   [
+    33333333.0,
+    "33.3 ms"
+   ],
+   [
+    1000000000.0,
+    "1 s"
+   ]
+  ],
+  "bytes": [
+   [
+    0,
+    "0 bytes"
+   ],
+   [
+    999,
+    "999 bytes"
+   ],
+   [
+    1000,
+    "1 KB"
+   ],
+   [
+    1500,
+    "1.5 KB"
+   ],
+   [
+    12000,
+    "12 KB"
+   ],
+   [
+    150000,
+    "150 KB"
+   ],
+   [
+    2412345,
+    "2.4 MB"
+   ],
+   [
+    3000000000,
+    "3 GB"
+   ]
+  ]
+ },
+ "native_buffer_required_bytes": [
+  {
+   "args": [
+    3,
+    2,
+    12,
+    2,
+    2
+   ],
+   "expected": 18
+  },
+  {
+   "args": [
+    3,
+    2,
+    5,
+    2,
+    2
+   ],
+   "expected": null
+  },
+  {
+   "args": [
+    0,
+    1,
+    4,
+    1,
+    1
+   ],
+   "expected": null
+  },
+  {
+   "args": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "expected": 1
+  },
+  {
+   "args": [
+    4,
+    3,
+    4,
+    1,
+    1
+   ],
+   "expected": 12
+  },
+  {
+   "args": [
+    2,
+    2,
+    4,
+    1,
+    2
+   ],
+   "expected": null
+  }
+ ],
+ "capture_layout": {
+  "mode": [
+   [
+    false,
+    false,
+    "browse"
+   ],
+   [
+    false,
+    true,
+    "camera"
+   ],
+   [
+    true,
+    false,
+    "camera"
+   ],
+   [
+    true,
+    true,
+    "camera"
+   ]
+  ],
+  "layout": [
+   {
+    "available": 520.0,
+    "banner": 64.0,
+    "preview": 348.0,
+    "fits": true
+   },
+   {
+    "available": 760.0,
+    "banner": 118.0,
+    "preview": 534.0,
+    "fits": true
+   },
+   {
+    "available": 300.0,
+    "banner": 120.0,
+    "preview": 160.0,
+    "fits": false
+   },
+   {
+    "available": -1.0,
+    "banner": 60.0,
+    "preview": 160.0,
+    "fits": false
+   }
+  ]
+ },
+ "telescope_display": [
+  {
+   "steps": [
+    [
+     "pan",
+     1.0,
+     1.0
+    ]
+   ],
+   "expected": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "steps": [
+    [
+     "zoomBy",
+     100.0
+    ],
+    [
+     "pan",
+     100.0,
+     0.0
+    ]
+   ],
+   "expected": [
+    4.0,
+    1.5,
+    0.0
+   ]
+  },
+  {
+   "steps": [
+    [
+     "zoomBy",
+     0.5
+    ],
+    [
+     "pan",
+     1.0,
+     -1.0
+    ]
+   ],
+   "expected": [
+    1.5,
+    0.25,
+    -0.25
+   ]
+  },
+  {
+   "steps": [
+    [
+     "zoomBy",
+     3.0
+    ],
+    [
+     "pan",
+     -100.0,
+     100.0
+    ],
+    [
+     "zoomBy",
+     -3.0
+    ]
+   ],
+   "expected": [
+    1.0,
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "steps": [
+    [
+     "zoomBy",
+     3.0
+    ],
+    [
+     "pan",
+     1.0,
+     0.5
+    ],
+    [
+     "zoomBy",
+     -1.0
+    ]
+   ],
+   "expected": [
+    3.0,
+    1.0,
+    0.5
+   ]
+  }
+ ],
+ "microscope_display": [
+  {
+   "steps": [
+    [
+     "zoomBy",
+     0.25
+    ],
+    [
+     "contrastBy",
+     0.125
+    ]
+   ],
+   "expected": [
+    1.25,
+    1.125
+   ]
+  },
+  {
+   "steps": [
+    [
+     "zoomBy",
+     100.0
+    ],
+    [
+     "contrastBy",
+     -100.0
+    ]
+   ],
+   "expected": [
+    4.0,
+    0.75
+   ]
+  },
+  {
+   "steps": [
+    [
+     "zoomBy",
+     -100.0
+    ],
+    [
+     "contrastBy",
+     100.0
+    ]
+   ],
+   "expected": [
+    1.0,
+    1.25
+   ]
+  }
+ ],
+ "capture_plan": {
+  "base_profile": {
+   "id": "rear",
+   "jpeg": "REPORTED",
+   "raw": "REPORTED",
+   "burst": "REPORTED",
+   "focus": [
+    0.0,
+    8.0
+   ],
+   "iso": [
+    100.0,
+    800.0
+   ],
+   "exposure_ns": [
+    1000.0,
+    10000000.0
+   ]
+  },
+  "cases": [
+   {
+    "name": "valid raw plan",
+    "profile": {},
+    "request": {
+     "camera_id": "rear",
+     "prefer_raw": true,
+     "frames": 8,
+     "focus": 4.0,
+     "iso": 400.0,
+     "exposure_ns": 10000.0
+    },
+    "expected": {
+     "format": "DNG",
+     "issues": [],
+     "notes": [
+      "Stream combination, timing and memory budget still require device validation."
+     ]
+    }
+   },
+   {
+    "name": "raw unknown falls back to jpeg",
+    "profile": {
+     "raw": "UNKNOWN"
+    },
+    "request": {
+     "camera_id": "rear",
+     "prefer_raw": true
+    },
+    "expected": {
+     "format": "JPEG",
+     "issues": [],
+     "notes": [
+      "RAW not confirmed; proposed fallback is original processed JPEG, not RAW."
+     ]
+    }
+   },
+   {
+    "name": "burst not reported",
+    "profile": {
+     "burst": "UNKNOWN"
+    },
+    "request": {
+     "camera_id": "rear",
+     "frames": 2
+    },
+    "expected": {
+     "format": "JPEG",
+     "issues": [
+      "Burst capability is not reported; select one frame."
+     ],
+     "notes": [
+      "Stream combination, timing and memory budget still require device validation."
+     ]
+    }
+   },
+   {
+    "name": "other lens",
+    "profile": {},
+    "request": {
+     "camera_id": "other"
+    },
+    "expected": {
+     "format": "JPEG",
+     "issues": [
+      "Selected lens is unavailable."
+     ],
+     "notes": []
+    }
+   },
+   {
+    "name": "too many frames",
+    "profile": {},
+    "request": {
+     "camera_id": "rear",
+     "frames": 9
+    },
+    "expected": {
+     "format": "JPEG",
+     "issues": [
+      "Frame count outside provisional research budget."
+     ],
+     "notes": [
+      "Stream combination, timing and memory budget still require device validation."
+     ]
+    }
+   },
+   {
+    "name": "iso without exposure",
+    "profile": {},
+    "request": {
+     "camera_id": "rear",
+     "iso": 100.0
+    },
+    "expected": {
+     "format": "JPEG",
+     "issues": [
+      "Supply both ISO and exposure, or use automatic exposure."
+     ],
+     "notes": []
+    }
+   },
+   {
+    "name": "fractional iso",
+    "profile": {},
+    "request": {
+     "camera_id": "rear",
+     "iso": 100.5,
+     "exposure_ns": 10000.0
+    },
+    "expected": {
+     "format": "JPEG",
+     "issues": [
+      "ISO unavailable or outside reported integer range."
+     ],
+     "notes": []
+    }
+   },
+   {
+    "name": "fractional exposure",
+    "profile": {},
+    "request": {
+     "camera_id": "rear",
+     "iso": 100.0,
+     "exposure_ns": 1000.5
+    },
+    "expected": {
+     "format": "JPEG",
+     "issues": [
+      "Exposure unavailable or outside reported range."
+     ],
+     "notes": []
+    }
+   },
+   {
+    "name": "focus out of range",
+    "profile": {},
+    "request": {
+     "camera_id": "rear",
+     "focus": 9.0
+    },
+    "expected": {
+     "format": "JPEG",
+     "issues": [
+      "Manual focus unavailable or outside reported range."
+     ],
+     "notes": []
+    }
+   },
+   {
+    "name": "no original format",
+    "profile": {
+     "jpeg": "UNKNOWN",
+     "raw": "UNKNOWN"
+    },
+    "request": {
+     "camera_id": "rear",
+     "prefer_raw": true
+    },
+    "expected": {
+     "format": null,
+     "issues": [
+      "No supported original format reported."
+     ],
+     "notes": []
+    }
+   }
+  ]
+ },
+ "microscopy_missing": [
+  {
+   "operation": "MEASUREMENT",
+   "present": [],
+   "expected": [
+    "Original capture provenance",
+    "Capture geometry",
+    "Focus evidence",
+    "Known-scale reference",
+    "Uncertainty evidence"
+   ]
+  },
+  {
+   "operation": "MICROSTRUCTURE_3D",
+   "present": [],
+   "expected": [
+    "Original capture provenance",
+    "Capture geometry",
+    "Focus evidence",
+    "Known-scale reference",
+    "Uncertainty evidence",
+    "Resolved structure evidence",
+    "Multiple views or focus-plane evidence"
+   ]
+  },
+  {
+   "operation": "FOCUS_STACK",
+   "present": [],
+   "expected": [
+    "Original capture provenance",
+    "Capture geometry",
+    "Focus evidence",
+    "Multiple views or focus-plane evidence"
+   ]
+  },
+  {
+   "operation": "MACRO_RECONSTRUCTION",
+   "present": [
+    "original"
+   ],
+   "expected": [
+    "Capture geometry",
+    "Focus evidence"
+   ]
+  },
+  {
+   "operation": "CELL_COUNT",
+   "present": [
+    "original",
+    "geometry",
+    "focus",
+    "scaleReference",
+    "uncertainty",
+    "resolvedStructures",
+    "multipleViews"
+   ],
+   "expected": []
+  }
+ ],
+ "note_bounding": {
+  "max_utf16_units": 500,
+  "cases": [
+   {
+    "name": "ascii over limit",
+    "input": [
+     [
+      "a",
+      501
+     ]
+    ],
+    "expected": [
+     [
+      "a",
+      500
+     ]
+    ]
+   },
+   {
+    "name": "ascii under limit",
+    "input": [
+     [
+      "test",
+      1
+     ]
+    ],
+    "expected": [
+     [
+      "test",
+      1
+     ]
+    ]
+   },
+   {
+    "name": "surrogate pair at limit",
+    "input": [
+     [
+      "a",
+      499
+     ],
+     [
+      "😀",
+      1
+     ]
+    ],
+    "expected": [
+     [
+      "a",
+      499
+     ]
+    ]
+   },
+   {
+    "name": "emoji alone",
+    "input": [
+     [
+      "😀",
+      1
+     ]
+    ],
+    "expected": [
+     [
+      "😀",
+      1
+     ]
+    ]
+   },
+   {
+    "name": "combining accent at limit",
+    "input": [
+     [
+      "a",
+      499
+     ],
+     [
+      "é",
+      1
+     ]
+    ],
+    "expected": [
+     [
+      "a",
+      499
+     ]
+    ]
+   },
+   {
+    "name": "combining accent fits",
+    "input": [
+     [
+      "a",
+      498
+     ],
+     [
+      "é",
+      1
+     ]
+    ],
+    "expected": [
+     [
+      "a",
+      498
+     ],
+     [
+      "é",
+      1
+     ]
+    ]
+   }
+  ]
+ },
+ "laboratory": {
+  "items": [
+   {
+    "id": "00000000-0000-0000-0000-000000000003",
+    "instrument": "Microscope",
+    "created_millis": 10
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000001",
+    "instrument": "Microscope",
+    "created_millis": 10
+   },
+   {
+    "id": "00000000-0000-0000-0000-000000000002",
+    "instrument": "Telescope",
+    "created_millis": 20
+   }
+  ],
+  "history": {
+   "ALL": [
+    "00000000-0000-0000-0000-000000000002",
+    "00000000-0000-0000-0000-000000000001",
+    "00000000-0000-0000-0000-000000000003"
+   ],
+   "MICROSCOPE": [
+    "00000000-0000-0000-0000-000000000001",
+    "00000000-0000-0000-0000-000000000003"
+   ],
+   "TELESCOPE": [
+    "00000000-0000-0000-0000-000000000002"
+   ]
+  },
+  "report": {
+   "id": "00000000-0000-0000-0000-000000000001",
+   "instrument": "Microscope",
+   "created_millis": 10,
+   "note": "My note",
+   "expected": "DRAFT — NOT A VALIDATED SCIENTIFIC REPORT\nObservation ID: 00000000-0000-0000-0000-000000000001\nInstrument: Microscope\nStored timestamp (epoch ms): 10; sensor time unverified\nSource: local stored original; capture provenance unverified\nAlgorithm: no reconstruction or scientific processing performed by this draft\nScientific measurements: unavailable\nUser note (unverified):\nMy note"
+  }
+ },
+ "astronomy": {
+  "eligible_when_acknowledged": [
+   "MOON",
+   "STAR_FIELD",
+   "SATURN_RINGS",
+   "GALAXY"
+  ],
+  "not_eligible": [
+   "SOLAR",
+   "UNKNOWN"
+  ],
+  "limitations": {
+   "MOON": "Lunar detail and actual optical resolution require device verification.",
+   "SATURN_RINGS": "Saturn's rings are generally not resolvable with unaided smartphone optics; no resolution promised.",
+   "SOLAR": "Solar observation excluded. Warnings do not provide physical protection."
+  }
+ },
+ "restricted": {
+  "note": "Safety restrictions both apps must keep until the B15 ledger authorises them. Counts catch an operation added on one platform only.",
+  "microscopy_operations": 9,
+  "astronomy_operations": 11,
+  "scientific_outputs": 7,
+  "image_origins": 6,
+  "telescope_live_available": false
+ },
+ "capture": {
+  "note": "Capture path rules shared by both apps (CaptureLogic.kt / CaptureLogic.swift). Synthetic inputs only.",
+  "modes": {
+   "single": 1,
+   "stack": 8
+  },
+  "luma": [
+   [
+    0,
+    0,
+    0,
+    0
+   ],
+   [
+    255,
+    255,
+    255,
+    255
+   ],
+   [
+    255,
+    0,
+    0,
+    77
+   ],
+   [
+    0,
+    255,
+    0,
+    149
+   ],
+   [
+    0,
+    0,
+    255,
+    29
+   ],
+   [
+    12,
+    200,
+    99,
+    132
+   ],
+   [
+    128,
+    128,
+    128,
+    128
+   ],
+   [
+    254,
+    1,
+    77,
+    86
+   ]
+  ],
+  "working_size": [
+   [
+    4032,
+    3024,
+    [
+     1024,
+     768
+    ]
+   ],
+   [
+    3024,
+    4032,
+    [
+     768,
+     1024
+    ]
+   ],
+   [
+    1920,
+    1080,
+    [
+     1024,
+     576
+    ]
+   ],
+   [
+    1024,
+    768,
+    [
+     1024,
+     768
+    ]
+   ],
+   [
+    800,
+    600,
+    [
+     800,
+     600
+    ]
+   ],
+   [
+    4000,
+    63,
+    null
+   ],
+   [
+    64,
+    64,
+    [
+     64,
+     64
+    ]
+   ],
+   [
+    63,
+    500,
+    null
+   ],
+   [
+    0,
+    10,
+    null
+   ],
+   [
+    4096,
+    2304,
+    [
+     1024,
+     576
+    ]
+   ]
+  ],
+  "lens_choice": [
+   {
+    "lenses": [
+     [
+      "wide",
+      5.1,
+      0.1
+     ],
+     [
+      "ultra",
+      1.5,
+      0.02
+     ],
+     [
+      "tele",
+      9.0,
+      0.6
+     ]
+    ],
+    "Microscope": "ultra",
+    "Telescope": "tele"
+   },
+   {
+    "lenses": [
+     [
+      "wide",
+      4.2,
+      null
+     ],
+     [
+      "tele",
+      6.0,
+      null
+     ]
+    ],
+    "Microscope": "wide",
+    "Telescope": "tele"
+   },
+   {
+    "lenses": [
+     [
+      "b",
+      4.0,
+      0.08
+     ],
+     [
+      "a",
+      4.0,
+      0.08
+     ]
+    ],
+    "Microscope": "a",
+    "Telescope": "a"
+   },
+   {
+    "lenses": [
+     [
+      "main",
+      5.0,
+      0.12
+     ],
+     [
+      "fixed",
+      3.0,
+      null
+     ]
+    ],
+    "Microscope": "main",
+    "Telescope": "main"
+   },
+   {
+    "lenses": [],
+    "Microscope": null,
+    "Telescope": null
+   }
+  ],
+  "focus_conversion": {
+   "diopters": [
+    [
+     10.0,
+     0.1
+    ],
+    [
+     0.0,
+     null
+    ],
+    [
+     -1.0,
+     null
+    ],
+    [
+     null,
+     null
+    ]
+   ],
+   "millimetres": [
+    [
+     20.0,
+     0.02
+    ],
+    [
+     0.0,
+     null
+    ],
+    [
+     -1.0,
+     null
+    ],
+    [
+     null,
+     null
+    ]
+   ]
+  },
+  "start_gate": [
+   [
+    "Microscope",
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   [
+    "Microscope",
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
+   [
+    "Microscope",
+    false,
+    true,
+    false,
+    false,
+    false
+   ],
+   [
+    "Microscope",
+    true,
+    true,
+    false,
+    false,
+    false
+   ],
+   [
+    "Microscope",
+    false,
+    false,
+    true,
+    false,
+    false
+   ],
+   [
+    "Microscope",
+    true,
+    false,
+    true,
+    false,
+    false
+   ],
+   [
+    "Microscope",
+    false,
+    true,
+    true,
+    false,
+    false
+   ],
+   [
+    "Microscope",
+    true,
+    true,
+    true,
+    false,
+    false
+   ],
+   [
+    "Microscope",
+    false,
+    false,
+    false,
+    true,
+    false
+   ],
+   [
+    "Microscope",
+    true,
+    false,
+    false,
+    true,
+    false
+   ],
+   [
+    "Microscope",
+    false,
+    true,
+    false,
+    true,
+    false
+   ],
+   [
+    "Microscope",
+    true,
+    true,
+    false,
+    true,
+    false
+   ],
+   [
+    "Microscope",
+    false,
+    false,
+    true,
+    true,
+    false
+   ],
+   [
+    "Microscope",
+    true,
+    false,
+    true,
+    true,
+    false
+   ],
+   [
+    "Microscope",
+    false,
+    true,
+    true,
+    true,
+    true
+   ],
+   [
+    "Microscope",
+    true,
+    true,
+    true,
+    true,
+    true
+   ],
+   [
+    "Telescope",
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
+   [
+    "Telescope",
+    true,
+    false,
+    false,
+    false,
+    false
+   ],
+   [
+    "Telescope",
+    false,
+    true,
+    false,
+    false,
+    false
+   ],
+   [
+    "Telescope",
+    true,
+    true,
+    false,
+    false,
+    false
+   ],
+   [
+    "Telescope",
+    false,
+    false,
+    true,
+    false,
+    false
+   ],
+   [
+    "Telescope",
+    true,
+    false,
+    true,
+    false,
+    false
+   ],
+   [
+    "Telescope",
+    false,
+    true,
+    true,
+    false,
+    false
+   ],
+   [
+    "Telescope",
+    true,
+    true,
+    true,
+    false,
+    false
+   ],
+   [
+    "Telescope",
+    false,
+    false,
+    false,
+    true,
+    false
+   ],
+   [
+    "Telescope",
+    true,
+    false,
+    false,
+    true,
+    false
+   ],
+   [
+    "Telescope",
+    false,
+    true,
+    false,
+    true,
+    false
+   ],
+   [
+    "Telescope",
+    true,
+    true,
+    false,
+    true,
+    false
+   ],
+   [
+    "Telescope",
+    false,
+    false,
+    true,
+    true,
+    false
+   ],
+   [
+    "Telescope",
+    true,
+    false,
+    true,
+    true,
+    false
+   ],
+   [
+    "Telescope",
+    false,
+    true,
+    true,
+    true,
+    false
+   ],
+   [
+    "Telescope",
+    true,
+    true,
+    true,
+    true,
+    true
+   ]
+  ],
+  "largest_shift": [
+   [
+    [
+     [
+      0,
+      0
+     ]
+    ],
+    "0.0 px"
+   ],
+   [
+    [
+     [
+      0,
+      0
+     ],
+     [
+      3,
+      4
+     ]
+    ],
+    "5.0 px"
+   ],
+   [
+    [
+     [
+      0,
+      0
+     ],
+     [
+      -9,
+      -6
+     ],
+     [
+      12,
+      -1
+     ]
+    ],
+    "12.0 px"
+   ],
+   [
+    [
+     [
+      0,
+      0
+     ],
+     [
+      1,
+      1
+     ]
+    ],
+    "1.4 px"
+   ],
+   [
+    [],
+    "0.0 px"
+   ]
+  ],
+  "provenance": [
+   {
+    "input": {
+     "instrument": "Microscope",
+     "created_ms": 1764730000000,
+     "platform": "test",
+     "mode": "stack",
+     "lens": "Rear lens 1.5 mm \"ultra\"",
+     "frames_requested": 8,
+     "originals": [
+      [
+       1200,
+       "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+      ],
+      [
+       1180,
+       "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+      ],
+      [
+       1210,
+       "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+      ]
+     ],
+     "engine_abi": 1,
+     "engine_status": "OK",
+     "working_width": 1024,
+     "working_height": 768,
+     "shifts": [
+      [
+       0,
+       0
+      ],
+      [
+       3,
+       -2
+      ],
+      [
+       -1,
+       4
+      ]
+     ],
+     "failed_frame": null,
+     "result_width": 984,
+     "result_height": 728
+    },
+    "expected": "{\"format\":\"microastra.result.v1\",\"instrument\":\"Microscope\",\"created_ms\":1764730000000,\"platform\":\"test\",\"capture_mode\":\"stack\",\"lens\":\"Rear lens 1.5 mm \\\"ultra\\\"\",\"frames_requested\":8,\"frames_captured\":3,\"engine\":{\"abi\":1,\"operation\":\"ma_burst_stack_gray8\",\"status\":\"OK\",\"working_width\":1024,\"working_height\":768},\"shifts_px\":[[0,0],[3,-2],[-1,4]],\"failed_frame\":null,\"result\":{\"file\":\"result.png\",\"width\":984,\"height\":728,\"pixel_format\":\"GRAY8\"},\"originals\":[{\"file\":\"frame_0.jpg\",\"bytes\":1200,\"sha256\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\"},{\"file\":\"frame_1.jpg\",\"bytes\":1180,\"sha256\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\"},{\"file\":\"frame_2.jpg\",\"bytes\":1210,\"sha256\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\"}],\"limitations\":\"Translation-only alignment and mean stacking of a reduced grey working copy on this device. Engineering output, not a measurement, calibration or resolution claim. Originals are unmodified.\"}"
+   },
+   {
+    "input": {
+     "instrument": "Telescope",
+     "created_ms": 5,
+     "platform": "test",
+     "mode": "stack",
+     "lens": "Rear lens 9.0 mm",
+     "frames_requested": 8,
+     "originals": [
+      [
+       10,
+       "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+      ],
+      [
+       11,
+       "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+      ]
+     ],
+     "engine_abi": 1,
+     "engine_status": "AMBIGUOUS",
+     "working_width": 1024,
+     "working_height": 576,
+     "shifts": null,
+     "failed_frame": 1,
+     "result_width": null,
+     "result_height": null
+    },
+    "expected": "{\"format\":\"microastra.result.v1\",\"instrument\":\"Telescope\",\"created_ms\":5,\"platform\":\"test\",\"capture_mode\":\"stack\",\"lens\":\"Rear lens 9.0 mm\",\"frames_requested\":8,\"frames_captured\":2,\"engine\":{\"abi\":1,\"operation\":\"ma_burst_stack_gray8\",\"status\":\"AMBIGUOUS\",\"working_width\":1024,\"working_height\":576},\"shifts_px\":null,\"failed_frame\":1,\"result\":null,\"originals\":[{\"file\":\"frame_0.jpg\",\"bytes\":10,\"sha256\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\"},{\"file\":\"frame_1.jpg\",\"bytes\":11,\"sha256\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\"}],\"limitations\":\"Translation-only alignment and mean stacking of a reduced grey working copy on this device. Engineering output, not a measurement, calibration or resolution claim. Originals are unmodified.\"}"
+   },
+   {
+    "input": {
+     "instrument": "Microscope",
+     "created_ms": 0,
+     "platform": "test",
+     "mode": "single",
+     "lens": "Rear lens 5.1 mm",
+     "frames_requested": 1,
+     "originals": [
+      [
+       999,
+       "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+      ]
+     ],
+     "engine_abi": null,
+     "engine_status": null,
+     "working_width": null,
+     "working_height": null,
+     "shifts": null,
+     "failed_frame": null,
+     "result_width": null,
+     "result_height": null
+    },
+    "expected": "{\"format\":\"microastra.result.v1\",\"instrument\":\"Microscope\",\"created_ms\":0,\"platform\":\"test\",\"capture_mode\":\"single\",\"lens\":\"Rear lens 5.1 mm\",\"frames_requested\":1,\"frames_captured\":1,\"engine\":null,\"shifts_px\":null,\"failed_frame\":null,\"result\":null,\"originals\":[{\"file\":\"frame_0.jpg\",\"bytes\":999,\"sha256\":\"2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881\"}],\"limitations\":\"Translation-only alignment and mean stacking of a reduced grey working copy on this device. Engineering output, not a measurement, calibration or resolution claim. Originals are unmodified.\"}"
+   }
+  ],
+  "sha256_of_x": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+ }
+}
