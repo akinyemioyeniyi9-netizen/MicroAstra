@@ -2,6 +2,7 @@
 import SwiftUI
 import UIKit
 import ImageIO
+import AVFoundation
 
 // Instrument-grade building blocks shared by the Microscope, Telescope, Laboratory and Settings screens.
 // Everything here is display chrome: it never alters originals and never presents graphics as observations.
@@ -30,11 +31,21 @@ enum ObservationLoading {
 enum ObservationImages {
     /// Downsampled, orientation-corrected preview of a stored original (never the original itself).
     static func thumbnail(_ url: URL, maxPixel: Int) -> UIImage? {
+        if ["mov", "mp4"].contains(url.pathExtension) { return videoFrame(url, maxPixel: maxPixel) }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                                                     kCGImageSourceCreateThumbnailWithTransform: true,
                                                                     kCGImageSourceThumbnailMaxPixelSize: maxPixel] as CFDictionary),
               cg.width <= maxPixel, cg.height <= maxPixel else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    /// B24: first frame of a saved recording, downsampled for display (the recording is never changed).
+    static func videoFrame(_ url: URL, maxPixel: Int) -> UIImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: maxPixel, height: maxPixel)
+        guard let cg = try? generator.copyCGImage(at: .zero, actualTime: nil) else { return nil }
         return UIImage(cgImage: cg)
     }
 }
@@ -301,6 +312,9 @@ struct RoundIconButton: View {
 struct ShutterButton: View {
     let accent: Color
     let enabled: Bool
+    var label = "Capture original"
+    /// B24: shows a red stop square while a video is recording.
+    var recording = false
     var action: () -> Void
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -308,15 +322,16 @@ struct ShutterButton: View {
         Button(action: action) {
             ZStack {
                 Circle().strokeBorder(enabled ? accent : colors.hairline, lineWidth: 4)
-                Circle().fill(enabled ? accent : colors.secondaryText.opacity(0.35)).padding(9)
+                if recording { RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(red: 0.9, green: 0.28, blue: 0.3)).padding(20) }
+                else { Circle().fill(enabled ? accent : colors.secondaryText.opacity(0.35)).padding(9) }
             }
             .frame(width: CaptureLayout.shutter, height: CaptureLayout.shutter)
             .contentShape(Circle())
         }
         .buttonStyle(PressScaleStyle())
         .disabled(!enabled)
-        .accessibilityLabel("Capture original")
-        .accessibilityHint(enabled ? "Saves a standard photo to Laboratory" : "Available when the camera is ready")
+        .accessibilityLabel(label)
+        .accessibilityHint(!enabled ? "Available when the camera is ready" : label == "Capture original" ? "Saves a standard photo to Laboratory" : label)
     }
 }
 

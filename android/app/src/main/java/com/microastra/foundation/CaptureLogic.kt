@@ -17,6 +17,9 @@ enum class CaptureMode(val frames: Int, val key: String, val label: String) {
     STACK(8, "stack", "Stack"),
     FOCUS(8, "focus", "Focus"),
     STARS(16, "stars", "Stars"),
+
+    /** B24: microscope video; no frames go to the engine. */
+    VIDEO(0, "video", "Video"),
     ;
 
     /** One line for the mode screen. */
@@ -25,19 +28,21 @@ enum class CaptureMode(val frames: Int, val key: String, val label: String) {
         STACK -> "$frames frames, aligned and stacked on device"
         FOCUS -> "$frames frames across a short focus sweep, merged for depth of field"
         STARS -> "$frames frames aligned on the stars (turn and shift) and stacked on device"
+        VIDEO -> "Up to ${VideoPolicy.MAX_SECONDS} s of video, no audio, kept as recorded"
     }
 
     /** Engine operation recorded in provenance. */
     val operation: String get() = when (this) {
         FOCUS -> "ma_focus_stack_gray8"
         STARS -> "ma_star_stack_gray8"
+        VIDEO -> "none"
         else -> "ma_burst_stack_gray8"
     }
 
     companion object {
-        /** Modes offered for [instrument]: focus stacking is for close subjects only. */
+        /** Modes offered for [instrument]: focus stacking and video are for close subjects only. */
         fun available(instrument: Instrument): List<CaptureMode> =
-            if (instrument == Instrument.Microscope) listOf(SINGLE, STACK, FOCUS) else listOf(SINGLE, STACK, STARS)
+            if (instrument == Instrument.Microscope) listOf(SINGLE, STACK, FOCUS, VIDEO) else listOf(SINGLE, STACK, STARS)
     }
 }
 

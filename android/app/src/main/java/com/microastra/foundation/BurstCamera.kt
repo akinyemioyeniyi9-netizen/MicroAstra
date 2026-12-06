@@ -17,17 +17,22 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.media.ImageReader
+import android.media.MediaRecorder
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Size
 import android.view.Surface
+import java.io.File
 import kotlin.math.max
 
 /**
  * Camera2 session for the Microscope and Telescope: rear lens chosen by [LensChoice], live preview, and a burst of
- * standard JPEG originals for the shared engine. Every Camera2 call runs on a dedicated camera thread; results are
- * posted to the main thread. No RAW, no manual exposure, no image enhancement, no upload. Opening is refused unless
+ * standard JPEG originals for the shared engine, or (B24, Microscope) a bounded video with no audio track. Every
+ * Camera2 call runs on a dedicated camera thread; results are posted to the main thread. No RAW, no manual exposure,
+ * no image enhancement, no upload. Opening is refused unless
  * the build enables the camera (BuildConfig.CAPTURE_VALIDATION_ENABLED) and permission is granted.
  */
 class BurstCamera(context: Context, private val events: Events) {
@@ -48,7 +53,18 @@ class BurstCamera(context: Context, private val events: Events) {
         fun geometry(cameraId: String, zoom: Float, focusDiopters: List<Float?>, minimumFocusDiopters: Float, fieldOfViewDeg: Double?) {}
 
         fun failed(message: String)
+
+        /** B24: a recording started; it stops by itself after [allowedSeconds]. */
+        fun videoStarted(allowedSeconds: Int) {}
+
+        /** B24: a recording ended. [recorded] is false when the encoder produced no usable file. */
+        fun videoFinished(result: VideoResult) {}
     }
+
+    /** B24: what the recorder was asked for and how it ended; duration and size are read from the file afterwards. */
+    data class VideoResult(val file: File, val width: Int, val height: Int, val bitsPerSecond: Long, val allowedSeconds: Int, val stop: VideoStop, val recorded: Boolean, val elapsedMillis: Long)
+
+    private class VideoJob(val file: File, val width: Int, val height: Int, val bitsPerSecond: Long, val allowedSeconds: Int, val started: Long)
 
     private val app = context.applicationContext
     private val thread = HandlerThread("MicroAstraCamera").also { it.start() }
@@ -73,6 +89,9 @@ class BurstCamera(context: Context, private val events: Events) {
     private var collected = mutableListOf<ByteArray>()
     private var requested = 0
     private var timeout: Runnable? = null
+    private var videoSize: Size? = null
+    private var recorder: MediaRecorder? = null
+    private var recording: VideoJob? = null
 
     private fun ui(block: () -> Unit) = main.post(block)
 
@@ -119,6 +138,8 @@ class BurstCamera(context: Context, private val events: Events) {
                     ?.filter { it.width <= 1920 && it.height <= 1080 }
                     ?.minWithOrNull(compareBy<Size>({ Math.abs(it.width.toDouble() / it.height - aspect) }, { -it.width.toLong() * it.height }))
                     ?: error("Preview unavailable")
+                videoSize = VideoPlan.choose(map.getOutputSizes(MediaRecorder::class.java)?.map { it.width to it.height } ?: emptyList())
+                    ?.let { (w, h) -> Size(w, h) }
                 orientation = ((chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0) - displayRotationDegrees + 360) % 360
                 activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
                 val maxZoom = chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
@@ -272,6 +293,124 @@ class BurstCamera(context: Context, private val events: Events) {
         }
     }
 
+    /**
+     * B24: records video into [file] (H.264 in MP4) on the open lens with continuous autofocus. No audio source is
+     * ever set, so the file has no audio track and microphone permission is never needed. The recording stops at the
+     * duration VideoPolicy allows for [freeBytes] (at most 60 s, keeping 500 MB free), on [stopVideo], or if the
+     * camera closes.
+     */
+    fun startVideo(file: File, freeBytes: Long) {
+        camera.post {
+            val d = device
+            val p = preview
+            val size = videoSize
+            if (d == null || p == null || size == null || requested > 0 || recording != null) {
+                ui { events.failed(if (size == null) "This camera offers no video size up to 1920 × 1080." else "Camera is not ready.") }
+                return@post
+            }
+            val bitsPerSecond = VideoPlan.bitsPerSecond(size.width, size.height, VideoPlan.FRAME_RATE)
+            val allowed = VideoPolicy.allowedSeconds(bitsPerSecond, freeBytes)
+            if (!VideoPlan.canStart(allowed)) {
+                ui { events.failed("Not enough free storage to record. MicroAstra keeps 500 MB free for your device.") }
+                return@post
+            }
+            val token = generation
+            val r = try {
+                @Suppress("DEPRECATION")
+                (if (Build.VERSION.SDK_INT >= 31) MediaRecorder(app) else MediaRecorder()).apply {
+                    setVideoSource(MediaRecorder.VideoSource.SURFACE)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setOutputFile(file.path)
+                    setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+                    setVideoSize(size.width, size.height)
+                    setVideoFrameRate(VideoPlan.FRAME_RATE)
+                    setVideoEncodingBitRate(bitsPerSecond.toInt())
+                    setOrientationHint(orientation)
+                    setMaxDuration(allowed * 1000)
+                    setMaxFileSize(freeBytes - VideoPolicy.RESERVE_BYTES)
+                    setOnInfoListener { _, what, _ ->
+                        when (what) {
+                            MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED -> camera.post { if (token == generation) finishVideo(VideoStop.TIME_LIMIT, true) }
+                            MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED -> camera.post { if (token == generation) finishVideo(VideoStop.STORAGE, true) }
+                            else -> {}
+                        }
+                    }
+                    setOnErrorListener { _, _, _ -> camera.post { if (token == generation) finishVideo(VideoStop.INTERRUPTED, true) } }
+                    prepare()
+                }
+            } catch (e: Exception) {
+                ui { events.failed("Video recording is not available on this camera.") }
+                return@post
+            }
+            recorder = r
+            runCatching { session?.close() }
+            session = null
+            try {
+                @Suppress("DEPRECATION")
+                d.createCaptureSession(listOf(p, r.surface), object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(s: CameraCaptureSession) {
+                        if (token != generation || recorder !== r) { s.close(); return }
+                        session = s
+                        val started = runCatching {
+                            val request = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+                                addTarget(p)
+                                addTarget(r.surface)
+                                set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+                                set(CaptureRequest.CONTROL_AF_MODE, CameraMetadata.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                                crop()?.let { set(CaptureRequest.SCALER_CROP_REGION, it) }
+                            }.build()
+                            s.setRepeatingRequest(request, null, camera)
+                            r.start()
+                        }.isSuccess
+                        if (!started) { videoSetupFailed(r); return }
+                        recording = VideoJob(file, size.width, size.height, bitsPerSecond, allowed, SystemClock.elapsedRealtime())
+                        ui { events.videoStarted(allowed) }
+                    }
+
+                    override fun onConfigureFailed(s: CameraCaptureSession) { s.close(); if (token == generation) videoSetupFailed(r) }
+                }, camera)
+            } catch (e: Exception) {
+                videoSetupFailed(r)
+            }
+        }
+    }
+
+    /** B24: stops the recording in progress, if any; the result arrives through [Events.videoFinished]. */
+    fun stopVideo() {
+        camera.post { finishVideo(VideoStop.USER, true) }
+    }
+
+    private fun videoSetupFailed(r: MediaRecorder) {
+        runCatching { r.release() }
+        if (recorder === r) recorder = null
+        ui { events.failed("Video recording could not start on this camera.") }
+        restoreStillSession()
+    }
+
+    private fun restoreStillSession() {
+        runCatching { session?.close() }
+        session = null
+        val d = device
+        val p = preview
+        val images = reader
+        if (d != null && p != null && images != null) configure(d, p, images, generation)
+    }
+
+    private fun finishVideo(stop: VideoStop, restore: Boolean) {
+        val job = recording ?: return
+        val r = recorder
+        recording = null
+        recorder = null
+        runCatching { session?.stopRepeating() }
+        // stop() throws when the encoder wrote no frames; the file is then unusable and is reported as not recorded.
+        val recorded = runCatching { r?.stop() }.isSuccess && job.file.length() > 0
+        runCatching { r?.release() }
+        val elapsed = SystemClock.elapsedRealtime() - job.started
+        val result = VideoResult(job.file, job.width, job.height, job.bitsPerSecond, job.allowedSeconds, stop, recorded, elapsed)
+        ui { events.videoFinished(result) }
+        if (restore) restoreStillSession()
+    }
+
     private fun abortBurst(message: String) {
         timeout?.let { camera.removeCallbacks(it) }
         timeout = null
@@ -318,6 +457,9 @@ class BurstCamera(context: Context, private val events: Events) {
     }
 
     private fun closeInternal() {
+        finishVideo(VideoStop.INTERRUPTED, false)
+        runCatching { recorder?.release() }
+        recorder = null
         generation++
         timeout?.let { camera.removeCallbacks(it) }
         timeout = null

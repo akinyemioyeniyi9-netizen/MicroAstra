@@ -7,8 +7,9 @@ import Foundation
 /// Single photo; a burst aligned and stacked by the shared C++ engine (at most EngineBridge.maxFrames); or (B21,
 /// Microscope only) a focus sweep merged by focus stacking.
 public enum CaptureMode: String, CaseIterable {
-    case single, stack, focus, stars
-    public var frames: Int { self == .single ? 1 : self == .stars ? 16 : 8 }
+    /// `video` (B24) is microscope video; no frames go to the engine.
+    case single, stack, focus, stars, video
+    public var frames: Int { self == .single ? 1 : self == .stars ? 16 : self == .video ? 0 : 8 }
     public var key: String { rawValue }
     public var label: String {
         switch self {
@@ -16,6 +17,7 @@ public enum CaptureMode: String, CaseIterable {
         case .stack: return "Stack"
         case .focus: return "Focus"
         case .stars: return "Stars"
+        case .video: return "Video"
         }
     }
 
@@ -26,14 +28,22 @@ public enum CaptureMode: String, CaseIterable {
         case .stack: return "\(frames) frames, aligned and stacked on device"
         case .focus: return "\(frames) frames across a short focus sweep, merged for depth of field"
         case .stars: return "\(frames) frames aligned on the stars (turn and shift) and stacked on device"
+        case .video: return "Up to \(VideoPolicy.maxSeconds) s of video, no audio, kept as recorded"
         }
     }
 
     /// Engine operation recorded in provenance.
-    public var operation: String { self == .focus ? "ma_focus_stack_gray8" : self == .stars ? "ma_star_stack_gray8" : "ma_burst_stack_gray8" }
+    public var operation: String {
+        switch self {
+        case .focus: return "ma_focus_stack_gray8"
+        case .stars: return "ma_star_stack_gray8"
+        case .video: return "none"
+        default: return "ma_burst_stack_gray8"
+        }
+    }
 
-    /// Modes offered for `instrument`: focus stacking is for close subjects only.
-    public static func available(_ instrument: Instrument) -> [CaptureMode] { instrument == .microscope ? [.single, .stack, .focus] : [.single, .stack, .stars] }
+    /// Modes offered for `instrument`: focus stacking and video are for close subjects only.
+    public static func available(_ instrument: Instrument) -> [CaptureMode] { instrument == .microscope ? [.single, .stack, .focus, .video] : [.single, .stack, .stars] }
 }
 
 /// A rear camera as the platform reports it. `closestFocusMetres` is nil when the lens reports no focus range.

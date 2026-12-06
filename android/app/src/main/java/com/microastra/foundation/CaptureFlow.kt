@@ -136,7 +136,7 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
             Stage.MODE -> ModeScreen(instrument, accent, mode, { mode = it }, permissionNote, onBack = onExit) {
                 if (CameraStartGate.needsSunCheck(instrument)) sunSheet = true else startCamera()
             }
-            Stage.CAMERA -> CameraScreen(instrument, accent, mode, { mode = it }, foreground, onBack = { stage = Stage.MODE }, openLaboratory = openLaboratory) { frames, lens, geometry ->
+            Stage.CAMERA -> CameraScreen(instrument, accent, mode, { mode = it }, foreground, onBack = { stage = Stage.MODE }, openLaboratory = openLaboratory, store = store) { frames, lens, geometry ->
                 val now = System.currentTimeMillis()
                 val captureMode = mode
                 outcome = null; saved = null; saveError = ""
@@ -365,7 +365,7 @@ private fun SunSafetySheet(onCancel: () -> Unit, onContinue: () -> Unit) {
 @Composable
 private fun CameraScreen(
     instrument: Instrument, accent: Color, mode: CaptureMode, setMode: (CaptureMode) -> Unit, foreground: Boolean,
-    onBack: () -> Unit, openLaboratory: () -> Unit, onBurst: (List<ByteArray>, String, CaptureGeometry?) -> Unit,
+    onBack: () -> Unit, openLaboratory: () -> Unit, store: ObservationStore, onBurst: (List<ByteArray>, String, CaptureGeometry?) -> Unit,
 ) {
     val context = LocalContext.current
     val colors = LocalBrandColors.current
@@ -380,6 +380,13 @@ private fun CameraScreen(
     var details by remember { mutableStateOf(false) }
     val burstHandler by rememberUpdatedState(onBurst)
     var burstGeometry by remember { mutableStateOf<CaptureGeometry?>(null) }
+    // B24 video: the pending set being recorded, when recording started (elapsed clock), its limit, and the last outcome.
+    var pendingVideo by remember { mutableStateOf<PendingVideo?>(null) }
+    var recordingSince by remember { mutableStateOf<Long?>(null) }
+    var recordingLimit by remember { mutableIntStateOf(0) }
+    var elapsedMillis by remember { mutableLongStateOf(0L) }
+    var videoNote by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     val camera = remember {
         BurstCamera(context, object : BurstCamera.Events {
             override fun status(message: String, ready: Boolean) {
@@ -410,6 +417,25 @@ private fun CameraScreen(
             override fun failed(message: String) {
                 progress = null
                 status = message
+                if (recordingSince == null) pendingVideo?.let { p -> pendingVideo = null; videoNote = message; scope.launch(Dispatchers.IO) { store.discardVideo(p) } }
+            }
+
+            override fun videoStarted(allowedSeconds: Int) {
+                recordingLimit = allowedSeconds
+                elapsedMillis = 0
+                videoNote = ""
+                recordingSince = android.os.SystemClock.elapsedRealtime()
+            }
+
+            override fun videoFinished(result: BurstCamera.VideoResult) {
+                recordingSince = null
+                val p = pendingVideo ?: return
+                pendingVideo = null
+                val lens = lensInfo?.let(LensChoice::describe) ?: "Rear lens"
+                videoNote = "Saving video…"
+                scope.launch {
+                    videoNote = withContext(Dispatchers.IO) { VideoSaving.save(store, p, result, lens) }
+                }
             }
 
             private fun setSteps(steps: List<Float>) {
@@ -420,8 +446,13 @@ private fun CameraScreen(
     }
     DisposableEffect(camera) { onDispose { camera.release() } }
     LaunchedEffect(foreground) { if (!foreground) camera.close() }
+    LaunchedEffect(recordingSince) {
+        val since = recordingSince ?: return@LaunchedEffect
+        while (true) { elapsedMillis = android.os.SystemClock.elapsedRealtime() - since; kotlinx.coroutines.delay(250) }
+    }
     val portrait = LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE
-    val capturing = progress != null
+    val recording = recordingSince != null
+    val capturing = progress != null || recording || pendingVideo != null
 
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         FlowTopBar(instrument.name, onBack) { StatusChip(if (placeholder) "Preview" else "Live", if (instrument == Instrument.Microscope) ChipTone.MICRO else ChipTone.COSMIC) }
@@ -458,11 +489,12 @@ private fun CameraScreen(
                         CaptureMode.STACK -> "STACK · ${mode.frames} FRAMES"
                         CaptureMode.FOCUS -> "FOCUS SWEEP · ${mode.frames} FRAMES"
                         CaptureMode.STARS -> "STARS · ${mode.frames} FRAMES"
+                        CaptureMode.VIDEO -> if (recording) "● REC ${VideoSummary.clock(elapsedMillis)} / ${VideoSummary.clock(recordingLimit * 1000L)} · NO AUDIO" else "VIDEO · UP TO ${VideoPolicy.MAX_SECONDS} S · NO AUDIO"
                     },
                     Modifier.align(Alignment.TopStart).padding(12.dp),
                 )
                 PreviewLabel(String.format(java.util.Locale.ROOT, "%.1f×", zoom), Modifier.align(Alignment.TopEnd).padding(12.dp))
-                PreviewLabel(if (capturing) "Capturing · hold steady" else if (cameraReady || placeholder) "Live · not saved until you capture" else status,
+                PreviewLabel(if (recording) "Recording · tap the shutter to stop" else if (capturing) "Capturing · hold steady" else if (cameraReady || placeholder) "Live · not saved until you capture" else status,
                     Modifier.align(Alignment.BottomStart).padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite })
                 progress?.let { (done, total) ->
                     PreviewLabel("Frame ${minOf(done + 1, total)} of $total", Modifier.align(Alignment.Center))
@@ -485,12 +517,44 @@ private fun CameraScreen(
             }
             Row(Modifier.fillMaxWidth().height(CaptureLayout.BAR.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { RoundIconButton(Glyph.GRID, "Open Laboratory", !capturing, openLaboratory) }
-                ShutterButton(accent, !placeholder && cameraReady && !capturing && foreground) {
+                if (mode == CaptureMode.VIDEO) {
+                    ShutterButton(accent, !placeholder && foreground && (recording || (cameraReady && !capturing)),
+                        label = if (recording) "Stop recording" else "Record video", recording = recording) {
+                        if (recording) camera.stopVideo()
+                        else {
+                            val pending = runCatching { store.beginVideo(instrument, System.currentTimeMillis()) }.getOrNull()
+                            if (pending == null) videoNote = "Local storage unavailable. Nothing was recorded."
+                            else { pendingVideo = pending; videoNote = ""; camera.startVideo(pending.file, store.freeBytes()) }
+                        }
+                    }
+                } else ShutterButton(accent, !placeholder && cameraReady && !capturing && foreground) {
                     if (mode == CaptureMode.FOCUS) camera.captureFocusSweep(mode.frames) else camera.capture(mode.frames)
                 }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { RoundIconButton(Glyph.LENS, if (details) "Hide camera details" else "Show camera details") { details = !details } }
             }
+            if (videoNote.isNotEmpty()) Text(videoNote, style = MaterialTheme.typography.bodySmall, color = colors.secondaryText,
+                modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite })
         }
+    }
+}
+
+/** B24: reads the finished recording back (duration and size from the file itself), writes provenance and commits. */
+private object VideoSaving {
+    fun save(store: ObservationStore, pending: PendingVideo, result: BurstCamera.VideoResult, lens: String): String {
+        if (!result.recorded) { store.discardVideo(pending); return "The recording was too short or failed. Nothing was saved." }
+        val retriever = android.media.MediaMetadataRetriever()
+        val duration = try {
+            retriever.setDataSource(result.file.path)
+            retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+        } catch (e: Exception) { null } finally { runCatching { retriever.release() } }
+        if (duration == null || duration <= 0) { store.discardVideo(pending); return "The recording could not be read back. Nothing was saved." }
+        val bytes = result.file.length()
+        val json = VideoSummary.provenance(pending.instrument, pending.createdMillis, "android", lens, result.file.name, duration, bytes,
+            result.width, result.height, result.bitsPerSecond, result.allowedSeconds, result.stop)
+        return runCatching { store.commitVideo(pending, json) }.fold(
+            { "Saved to Laboratory. " + VideoSummary.message(duration, bytes, result.width, result.height, result.stop, result.allowedSeconds) },
+            { store.discardVideo(pending); "Storage failed. Nothing was saved." },
+        )
     }
 }
 
