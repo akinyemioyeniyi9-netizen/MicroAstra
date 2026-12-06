@@ -151,7 +151,23 @@ class Sky(unittest.TestCase):
         self.assertEqual((MA_OK, "Sirius"), self.engine.star_name(0))
 
     def test_fixture_is_current(self):
-        self.assertEqual(json.loads(FIXTURE.read_text(encoding="utf-8")), json.loads(json.dumps(fixture(self.engine))))
+        # Compilers may differ in the last printed digit, so numbers match to 1e-6.
+        close(self, json.loads(FIXTURE.read_text(encoding="utf-8")), json.loads(json.dumps(fixture(self.engine))), "$")
+
+
+def close(case, a, b, where):
+    if isinstance(a, dict):
+        case.assertEqual(sorted(a), sorted(b), where)
+        for k in a:
+            close(case, a[k], b[k], f"{where}.{k}")
+    elif isinstance(a, list):
+        case.assertEqual(len(a), len(b), where)
+        for i, (x, y) in enumerate(zip(a, b)):
+            close(case, x, y, f"{where}[{i}]")
+    elif isinstance(a, float) or isinstance(b, float):
+        case.assertAlmostEqual(a, b, delta=1e-6, msg=where)
+    else:
+        case.assertEqual(a, b, where)
 
 
 class LogicFixture(unittest.TestCase):
