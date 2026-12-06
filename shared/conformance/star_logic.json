@@ -1,0 +1,126 @@
+{
+ "schema_version": 1,
+ "purpose": "B23 shared rules: pinhole intrinsics from the field of view, angle wording, star-stack wording. Android (StarLogic.kt) and iOS (StarStack.swift) must both pass. Pure logic; the intrinsics assume no distortion and stay unvalidated until a device check (Gate R9-05).",
+ "field_of_view": [
+  {
+   "focal_mm": 4.25,
+   "sensor_long_mm": 6.4,
+   "expected": 73.95519270534501
+  },
+  {
+   "focal_mm": 26.0,
+   "sensor_long_mm": 36.0,
+   "expected": 69.39030706246794
+  },
+  {
+   "focal_mm": 0.0,
+   "sensor_long_mm": 6.4,
+   "expected": null
+  }
+ ],
+ "intrinsics": [
+  {
+   "fov_deg": 70.0,
+   "width": 1024,
+   "height": 768,
+   "zoom": 1.0,
+   "expected": {
+    "f": 731.2117794519627,
+    "cx": 511.5,
+    "cy": 383.5,
+    "u": 0.03
+   }
+  },
+  {
+   "fov_deg": 70.0,
+   "width": 768,
+   "height": 1024,
+   "zoom": 2.0,
+   "expected": {
+    "f": 1462.4235589039254,
+    "cx": 383.5,
+    "cy": 511.5,
+    "u": 0.03
+   }
+  },
+  {
+   "fov_deg": 0.0,
+   "width": 1024,
+   "height": 768,
+   "zoom": 1.0,
+   "expected": null
+  },
+  {
+   "fov_deg": 70.0,
+   "width": 1024,
+   "height": 768,
+   "zoom": 0.5,
+   "expected": null
+  }
+ ],
+ "format_angle": [
+  {
+   "deg": 12.3456,
+   "u": 0.26,
+   "expected": "12.35 ± 0.52° (k=2)"
+  },
+  {
+   "deg": 0.5,
+   "u": 0.004,
+   "expected": "30.00 ± 0.48′ (k=2)"
+  },
+  {
+   "deg": 0.01,
+   "u": 0.0001,
+   "expected": "36.00 ± 0.72″ (k=2)"
+  },
+  {
+   "deg": 2.0,
+   "u": 0.0,
+   "expected": "2.00°"
+  },
+  {
+   "deg": 45.0,
+   "u": 1.4,
+   "expected": "45.0 ± 2.8° (k=2)"
+  }
+ ],
+ "summary": [
+  {
+   "status": 0,
+   "frames": 16,
+   "aligned": 16,
+   "stars": 42,
+   "width": 1024,
+   "height": 768,
+   "expected": "Star-stacked 16 of 16 frames on this device (42 stars in the reference frame). Grey working copy, 1024 × 768 px."
+  },
+  {
+   "status": 0,
+   "frames": 16,
+   "aligned": 15,
+   "stars": 9,
+   "width": 768,
+   "height": 1024,
+   "expected": "Star-stacked 15 of 16 frames on this device (9 stars in the reference frame). Grey working copy, 768 × 1024 px. 1 frame did not match the reference and was left out."
+  },
+  {
+   "status": 0,
+   "frames": 16,
+   "aligned": 12,
+   "stars": 9,
+   "width": 768,
+   "height": 1024,
+   "expected": "Star-stacked 12 of 16 frames on this device (9 stars in the reference frame). Grey working copy, 768 × 1024 px. 4 frames did not match the reference and were left out."
+  },
+  {
+   "status": 7,
+   "frames": 16,
+   "aligned": 1,
+   "stars": 3,
+   "width": 768,
+   "height": 1024,
+   "expected": "Fewer than two frames showed enough matching stars, so nothing was stacked. The originals are kept as captured."
+  }
+ ]
+}
