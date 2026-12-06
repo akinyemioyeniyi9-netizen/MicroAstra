@@ -39,6 +39,10 @@ final class ObservationStoreTests:XCTestCase {
         XCTAssertThrowsError(try store.saveResult(instrument:.microscope,originals:[Data([1])],resultPNG:nil,provenanceJSON:"{}",now:1))
         XCTAssertThrowsError(try store.saveResult(instrument:.microscope,originals:[a],resultPNG:Data([1,2,3,4,5,6,7,8]),provenanceJSON:"{}",now:1))
         XCTAssertThrowsError(try store.saveResult(instrument:.microscope,originals:[],resultPNG:nil,provenanceJSON:"{}",now:1))
+        // A 16-frame Stars set saves; more than maxOriginals is refused.
+        let stars=try store.saveResult(instrument:.telescope,originals:Array(repeating:a,count:16),resultPNG:png,provenanceJSON:"{}",now:202)
+        XCTAssertEqual(stars.originals.count,16); try store.delete(id:stars.id)
+        XCTAssertThrowsError(try store.saveResult(instrument:.telescope,originals:Array(repeating:a,count:ObservationStore.maxOriginals+1),resultPNG:nil,provenanceJSON:"{}",now:1))
         let stale=root.appendingPathComponent("Microscope_1_\(UUID().uuidString).result.pending")
         try FileManager.default.createDirectory(at:stale,withIntermediateDirectories:false)
         _=ObservationStore(root:root)

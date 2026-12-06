@@ -26,6 +26,8 @@ public enum ObservationError: Error { case invalidJPEG, invalidDate, missing, in
 // Identity (instrument, time, id) is encoded in the name: a single original "<name>.jpg" or a result-set directory
 // "<name>.result/" holding frame_N.jpg, optional result.png and provenance.json. One deletion removes everything.
 public final class ObservationStore {
+    /// Largest capture set kept as one result (Stars and later modes take more frames than the burst stack).
+    public static let maxOriginals = 32
     private let root: URL
     public init(root: URL) {
         self.root = root
@@ -56,7 +58,7 @@ public final class ObservationStore {
     /// produced one, and `provenanceJSON`. Written to a pending directory and committed by one move.
     public func saveResult(instrument: Instrument, originals: [Data], resultPNG: Data?, provenanceJSON: String, now: Int64) throws -> Observation {
         guard now >= 0 else { throw ObservationError.invalidDate }
-        guard (1...EngineBridge.maxFrames).contains(originals.count), originals.allSatisfy(Self.isJPEG) else { throw ObservationError.invalidJPEG }
+        guard (1...Self.maxOriginals).contains(originals.count), originals.allSatisfy(Self.isJPEG) else { throw ObservationError.invalidJPEG }
         guard resultPNG.map(Self.isPNG) ?? true, provenanceJSON.hasPrefix("{"), provenanceJSON.hasSuffix("}") else { throw ObservationError.invalidResult }
         try prepareRoot()
         let id = UUID()
@@ -77,7 +79,9 @@ public final class ObservationStore {
         guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isRegularFileKey]) else { return nil }
         let frames = files.compactMap { url -> (Int, URL)? in
             let name = url.lastPathComponent
-            guard name.hasPrefix("frame_"), name.hasSuffix(".jpg"), name.count == 11, let n = Int(name.dropFirst(6).prefix(1)),
+            let digits = name.dropFirst(6).dropLast(4)
+            guard name.hasPrefix("frame_"), name.hasSuffix(".jpg"), (1...2).contains(digits.count), digits.allSatisfy(\.isASCII),
+                  digits.allSatisfy(\.isNumber), digits.count == 1 || digits.first != "0", let n = Int(digits),
                   (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
             return (n, url.standardizedFileURL.resolvingSymlinksInPath())
         }.sorted { $0.0 < $1.0 }.map { $0.1 }
