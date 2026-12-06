@@ -298,6 +298,64 @@ typedef struct {
  * first-order uncertainty from point placement (point_u_px per axis) and focal_u_rel. */
 ma_status ma_angular_separation(const ma_intrinsics_v1 *intrinsics, double x0, double y0, double x1,
                                 double y1, double point_u_px, ma_angle_v1 *out);
+/* B25 offline sky positions and pointing identification (Sun, Moon, planets, bright stars). Low-precision
+ * analytic ephemerides: Sun and planets from mean elements, Moon from its main periodic terms, stars from a
+ * J2000 catalogue precessed to date. Geometric altitude (no refraction), UTC input with a fixed TT-UTC
+ * of 69.2 s. Checked against an independent ephemeris (validation/b25); no astrometric claim. */
+#define MA_CAP_SKY UINT64_C(1024)
+#define MA_SKY_SUN 0
+#define MA_SKY_MOON 1
+#define MA_SKY_MERCURY 2
+#define MA_SKY_VENUS 3
+#define MA_SKY_MARS 4
+#define MA_SKY_JUPITER 5
+#define MA_SKY_SATURN 6
+#define MA_SKY_URANUS 7
+#define MA_SKY_NEPTUNE 8
+#define MA_SKY_STAR 9 /* kind of a catalogue star; its id is the Hipparcos number */
+typedef struct {
+    uint32_t struct_size, abi_version;
+    double latitude_deg;  /* geodetic, north positive */
+    double longitude_deg; /* east positive */
+} ma_observer_v1;
+typedef struct {
+    uint32_t struct_size, abi_version;
+    int32_t kind;           /* MA_SKY_SUN ... MA_SKY_NEPTUNE, or MA_SKY_STAR */
+    int32_t id;             /* body number, or Hipparcos number for a star */
+    int32_t catalogue;      /* index for ma_sky_star_name, -1 for bodies */
+    double ra_deg, dec_deg; /* equatorial, equinox of date (topocentric for the Moon) */
+    double azimuth_deg;     /* from north through east */
+    double altitude_deg;    /* geometric */
+    double magnitude;       /* visual; catalogue value for stars */
+    double distance_au;     /* 0 for stars */
+    double separation_deg;  /* from the pointing direction in ma_sky_identify, else 0 */
+} ma_sky_object_v1;
+/* One body (MA_SKY_SUN ... MA_SKY_NEPTUNE) at unix_seconds (UTC) for the observer. */
+ma_status ma_sky_body(int32_t body, double unix_seconds, const ma_observer_v1 *observer,
+                      ma_sky_object_v1 *out);
+/* Number of catalogue stars, and the UTF-8 name of one (proper name, Bayer or Flamsteed designation, or HIP
+ * n). */
+uint32_t ma_sky_catalogue_size(void);
+ma_status ma_sky_star_name(int32_t catalogue, char *out, uint32_t capacity);
+/* Every object at or above min_altitude_deg and at or below max_magnitude, brightest first (the Sun included
+ * when up). Writes at most capacity entries; *total is the number that qualified. */
+ma_status ma_sky_objects(double unix_seconds, const ma_observer_v1 *observer, double min_altitude_deg,
+                         double max_magnitude, ma_sky_object_v1 *out, uint32_t capacity, uint32_t *total);
+typedef struct {
+    uint32_t struct_size, abi_version;
+    uint32_t candidates_written, candidates_total;
+    int32_t identified;        /* index into the candidates, or -1 when the engine abstains */
+    int32_t sun_warning;       /* 1 when the Sun is up within radius + 15 degrees of the pointing direction */
+    double sun_separation_deg; /* from the pointing direction; 180 when the Sun is down */
+} ma_sky_identification_v1;
+/* Objects up (altitude >= -1 deg) and at or below magnitude 4.5 within radius_deg of the pointing direction,
+ * brightest first. Identifies the brightest only when radius_deg <= 20, it is the sole candidate or at least
+ * 1 magnitude brighter than the next, and the Sun is neither a candidate nor within radius + 15 degrees;
+ * otherwise abstains (identified = -1). radius_deg must be 1..45 and should cover the pointing uncertainty.
+ */
+ma_status ma_sky_identify(double unix_seconds, const ma_observer_v1 *observer, double azimuth_deg,
+                          double altitude_deg, double radius_deg, ma_sky_object_v1 *candidates,
+                          uint32_t capacity, ma_sky_identification_v1 *info);
 #ifdef __cplusplus
 }
 #endif

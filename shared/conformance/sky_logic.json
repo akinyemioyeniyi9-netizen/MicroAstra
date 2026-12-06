@@ -1,0 +1,441 @@
+{
+ "purpose": "B25 sky wording, map projection, camera direction from sensor attitude, compass radius and location rules. Android (SkyLogic.kt) and iOS (SkyLogic.swift) must both pass. Computed independently by validation/b25/sky_logic_fixture.py.",
+ "direction": [
+  {
+   "azimuth": 0,
+   "expected": "N"
+  },
+  {
+   "azimuth": 11.2,
+   "expected": "N"
+  },
+  {
+   "azimuth": 11.3,
+   "expected": "NNE"
+  },
+  {
+   "azimuth": 45,
+   "expected": "NE"
+  },
+  {
+   "azimuth": 100,
+   "expected": "E"
+  },
+  {
+   "azimuth": 191.25,
+   "expected": "SSW"
+  },
+  {
+   "azimuth": 348.7,
+   "expected": "NNW"
+  },
+  {
+   "azimuth": 359.9,
+   "expected": "N"
+  },
+  {
+   "azimuth": -10,
+   "expected": "N"
+  }
+ ],
+ "position": [
+  {
+   "azimuth": 0,
+   "altitude": 45,
+   "expected": "45° up, N (0°)"
+  },
+  {
+   "azimuth": 226.4,
+   "altitude": 23.6,
+   "expected": "24° up, SW (226°)"
+  },
+  {
+   "azimuth": 359.7,
+   "altitude": 10.2,
+   "expected": "10° up, N (0°)"
+  },
+  {
+   "azimuth": 90,
+   "altitude": -3,
+   "expected": "below the horizon, E"
+  },
+  {
+   "azimuth": 180.5,
+   "altitude": 89.6,
+   "expected": "90° up, S (181°)"
+  }
+ ],
+ "magnitude": [
+  {
+   "value": -1.44,
+   "expected": "mag -1.4"
+  },
+  {
+   "value": 0.03,
+   "expected": "mag 0.0"
+  },
+  {
+   "value": 2.0,
+   "expected": "mag 2.0"
+  },
+  {
+   "value": -12.7,
+   "expected": "mag -12.7"
+  }
+ ],
+ "messages": {
+  "sun_warning": {
+   "separation": 17.6,
+   "expected": "The Sun is up, about 18° from where the phone points. Turn away from the Sun. Nothing is identified near it."
+  },
+  "identified": {
+   "name": "Jupiter",
+   "magnitude": -2.43,
+   "azimuth": 247.1,
+   "altitude": 43.7,
+   "radius": 10.0,
+   "expected": "Brightest catalogued object within 10° of where the phone points: Jupiter (mag -2.4, 44° up, WSW (247°)). The phone's compass can be off by that much, so check by eye."
+  },
+  "ambiguous": {
+   "names": [
+    "Capella",
+    "Vega",
+    "Deneb",
+    "Altair",
+    "Polaris"
+   ],
+   "radius": 15.0,
+   "expected": "Several objects of similar brightness within 15°: Capella, Vega, Deneb, Altair. Not identified."
+  },
+  "nothing": {
+   "radius": 8.0,
+   "expected": "No catalogued object brighter than magnitude 4.5 within 8° of where the phone points."
+  }
+ },
+ "project": [
+  {
+   "azimuth": 0,
+   "altitude": 90,
+   "expected": [
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "azimuth": 0,
+   "altitude": 0,
+   "expected": [
+    0.0,
+    -1.0
+   ]
+  },
+  {
+   "azimuth": 90,
+   "altitude": 0,
+   "expected": [
+    -1.0,
+    0.0
+   ]
+  },
+  {
+   "azimuth": 180,
+   "altitude": 45,
+   "expected": [
+    0.0,
+    0.5
+   ]
+  },
+  {
+   "azimuth": 270,
+   "altitude": 30,
+   "expected": [
+    0.666667,
+    0.0
+   ]
+  },
+  {
+   "azimuth": 45,
+   "altitude": -1,
+   "expected": null
+  },
+  {
+   "azimuth": 123.4,
+   "altitude": 67.8,
+   "expected": [
+    -0.205929,
+    0.135785
+   ]
+  }
+ ],
+ "dot": [
+  {
+   "magnitude": -1.44,
+   "expected": 0.02704
+  },
+  {
+   "magnitude": 0,
+   "expected": 0.022
+  },
+  {
+   "magnitude": 2,
+   "expected": 0.015
+  },
+  {
+   "magnitude": 4.5,
+   "expected": 0.00625
+  },
+  {
+   "magnitude": 6,
+   "expected": 0.006
+  }
+ ],
+ "android_pointing": [
+  {
+   "name": "portrait, facing north, upright",
+   "matrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    -1,
+    0,
+    1,
+    0
+   ],
+   "declination": 0.0,
+   "expected": [
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "flat, screen up (camera to the ground)",
+   "matrix": [
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1
+   ],
+   "declination": 0.0,
+   "expected": [
+    0.0,
+    -90.0
+   ]
+  },
+  {
+   "name": "portrait facing east, tilted 45 degrees up",
+   "matrix": [
+    0,
+    -0.7071067811865475,
+    -0.7071067811865475,
+    -1,
+    0,
+    0,
+    0,
+    0.7071067811865475,
+    -0.7071067811865475
+   ],
+   "declination": 0.0,
+   "expected": [
+    90.0,
+    45.0
+   ]
+  },
+  {
+   "name": "portrait facing north with 3 degrees east declination",
+   "matrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    -1,
+    0,
+    1,
+    0
+   ],
+   "declination": 3.0,
+   "expected": [
+    3.0,
+    0.0
+   ]
+  }
+ ],
+ "ios_pointing": [
+  {
+   "name": "portrait, facing north, upright",
+   "matrix": [
+    0,
+    -1,
+    0,
+    0,
+    0,
+    1,
+    -1,
+    0,
+    0
+   ],
+   "expected": [
+    0.0,
+    0.0
+   ]
+  },
+  {
+   "name": "portrait, facing west, upright",
+   "matrix": [
+    1,
+    0,
+    0,
+    0,
+    0,
+    1,
+    0,
+    -1,
+    0
+   ],
+   "expected": [
+    270.0,
+    0.0
+   ]
+  },
+  {
+   "name": "flat, screen up (camera to the ground)",
+   "matrix": [
+    0,
+    -1,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    1
+   ],
+   "expected": [
+    0.0,
+    -90.0
+   ]
+  }
+ ],
+ "radius": [
+  {
+   "accuracy": -1,
+   "expected": null
+  },
+  {
+   "accuracy": 0,
+   "expected": 8.0
+  },
+  {
+   "accuracy": 2,
+   "expected": 8.0
+  },
+  {
+   "accuracy": 5,
+   "expected": 10
+  },
+  {
+   "accuracy": 10,
+   "expected": 15
+  },
+  {
+   "accuracy": 20,
+   "expected": 25
+  },
+  {
+   "accuracy": 30,
+   "expected": 35
+  },
+  {
+   "accuracy": 31,
+   "expected": null
+  }
+ ],
+ "android_accuracy": [
+  {
+   "status": 3,
+   "expected": 5.0
+  },
+  {
+   "status": 2,
+   "expected": 10.0
+  },
+  {
+   "status": 1,
+   "expected": 20.0
+  },
+  {
+   "status": 0,
+   "expected": -1.0
+  },
+  {
+   "status": -1,
+   "expected": -1.0
+  }
+ ],
+ "parse": [
+  {
+   "text": "51.5072, -0.1276",
+   "expected": [
+    51.5,
+    -0.1
+   ],
+   "text_expected": "51.5°N, 0.1°W"
+  },
+  {
+   "text": "51.5072 -0.1276",
+   "expected": [
+    51.5,
+    -0.1
+   ],
+   "text_expected": "51.5°N, 0.1°W"
+  },
+  {
+   "text": " -33.87 ; 151.21 ",
+   "expected": [
+    -33.9,
+    151.2
+   ],
+   "text_expected": "33.9°S, 151.2°E"
+  },
+  {
+   "text": "91, 0",
+   "expected": null,
+   "text_expected": null
+  },
+  {
+   "text": "0, 181",
+   "expected": null,
+   "text_expected": null
+  },
+  {
+   "text": "51.5",
+   "expected": null,
+   "text_expected": null
+  },
+  {
+   "text": "",
+   "expected": null,
+   "text_expected": null
+  },
+  {
+   "text": "abc, 1",
+   "expected": null,
+   "text_expected": null
+  },
+  {
+   "text": "-0.04, -0.04",
+   "expected": [
+    0.0,
+    0.0
+   ],
+   "text_expected": "0.0°N, 0.0°E"
+  }
+ ]
+}

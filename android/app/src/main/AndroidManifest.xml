@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.CAMERA"/>
+  <!-- B25 Sky now: approximate location only, read once when the person taps "Use my location". -->
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
   <uses-feature android:name="android.hardware.camera" android:required="false"/>
   <application android:label="MicroAstra" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules" android:theme="@style/Theme.MicroAstra.Launch">
     <activity android:name=".MainActivity" android:exported="true">
