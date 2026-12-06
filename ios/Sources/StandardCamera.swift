@@ -31,8 +31,13 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     private var pendingID: Int64?
     private var timeout: DispatchWorkItem?
     private var lensLabel = "Rear lens"
-    /// Called on main with the JPEG originals and the lens label when a burst completes.
-    var onBurst: (([Data], String) -> Void)?
+    private var cameraID = ""
+    /// Per-frame lens position (0...1) and zoom read as each photo is taken, keyed by photo settings id (B20).
+    private var frameLens: [Int64: (Float, Float)] = [:]
+    private var frameIDs: [Int64] = []
+    private var sweep: [Float]?
+    /// Called on main with the JPEG originals, the lens label and the burst's optical geometry when a burst completes.
+    var onBurst: (([Data], String, CaptureGeometry?) -> Void)?
 
     @Published private(set) var status = "Camera not started."
     @Published private(set) var ready = false
@@ -137,6 +142,7 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
                 self.active = running
                 self.ready = running
                 self.lensLabel = "Rear lens · \(device.localizedName)"
+                self.cameraID = device.uniqueID
                 self.lens = self.lensLabel
                 self.zoomSteps = steps
                 self.zoom = 1
@@ -160,17 +166,22 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         generation += 1
         timeout?.cancel(); timeout = nil
         collected = []; requested = 0; pendingID = nil; captured = 0; capturing = 0
+        frameLens = [:]; frameIDs = []; sweep = nil
         ready = false; active = false; starting = false
         status = "Camera stopped."
         queue.async { [weak self] in self?.session.stopRunning() }
     }
 
-    /// Captures `count` standard JPEG originals one after another; frames arrive through `onBurst`.
-    func capture(_ count: Int) {
+    /// Captures `count` standard JPEG originals one after another; frames arrive through `onBurst`. With
+    /// `lensPositions` (one per frame, 0...1, 0 = nearest, 1 = farthest) each frame is taken with focus locked at that position, for
+    /// focus stacking; otherwise focus stays continuous.
+    func capture(_ count: Int, lensPositions: [Float]? = nil) {
         guard captureValidationEnabled, active, ready, requested == 0, count >= 1 else { return }
         guard output.availablePhotoCodecTypes.contains(.jpeg) else { status = "JPEG capture is not supported."; return }
         let token = generation
         collected = []
+        frameLens = [:]; frameIDs = []
+        sweep = lensPositions?.count == count ? lensPositions!.map { min(max($0, 0), 1) } : nil
         requested = count
         captured = 0
         capturing = count
@@ -193,15 +204,56 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         let settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.jpeg])
         settings.photoQualityPrioritization = .speed
         pendingID = settings.uniqueID
+        frameIDs.append(settings.uniqueID)
+        let position = sweep.flatMap { collected.count < $0.count ? $0[collected.count] : nil }
         queue.async { [weak self] in
             guard let self else { return }
-            self.output.capturePhoto(with: settings, delegate: self)
+            guard let position, let device = self.input?.device, device.isLockingFocusWithCustomLensPositionSupported,
+                  (try? device.lockForConfiguration()) != nil else {
+                self.output.capturePhoto(with: settings, delegate: self)
+                return
+            }
+            device.setFocusModeLocked(lensPosition: position) { [weak self] _ in
+                guard let self else { return }
+                self.queue.async { self.output.capturePhoto(with: settings, delegate: self) }
+            }
+            device.unlockForConfiguration()
         }
+    }
+
+    /// Returns focus to continuous after a sweep.
+    private func resumeAutoFocus() {
+        queue.async { [weak self] in
+            guard let device = self?.input?.device, (try? device.lockForConfiguration()) != nil else { return }
+            if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Records the lens position and zoom at the moment each photo is taken.
+    func photoOutput(_ output: AVCapturePhotoOutput, willCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) {
+        let id = resolvedSettings.uniqueID
+        queue.async { [weak self] in
+            guard let device = self?.input?.device else { return }
+            let values = (device.lensPosition, Float(device.videoZoomFactor))
+            DispatchQueue.main.async { self?.frameLens[id] = values }
+        }
+    }
+
+    /// Geometry of the frames collected so far: lens position as percent of travel (0 = nearest, 100 = farthest).
+    private func burstGeometry() -> CaptureGeometry? {
+        guard !cameraID.isEmpty else { return nil }
+        let values = frameIDs.prefix(collected.count).map { frameLens[$0] }
+        let applied = values.compactMap { $0?.1 }.first ?? Float(self.zoom)
+        return CaptureGeometry(cameraId: cameraID, zoom: applied, focus: values.map { $0.map { $0.0 * 100 } }, nearestFocus: 0,
+                               focusUnit: CaptureGeometry.lensPositionPercent)
     }
 
     private func abort(_ message: String) {
         timeout?.cancel(); timeout = nil
+        if sweep != nil { resumeAutoFocus() }
         collected = []; requested = 0; pendingID = nil; captured = 0; capturing = 0
+        frameLens = [:]; frameIDs = []; sweep = nil
         ready = active
         status = message
     }
@@ -216,11 +268,14 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
             self.captured = self.collected.count
             if self.collected.count >= self.requested {
                 let frames = self.collected
+                let geometry = self.burstGeometry()
+                if self.sweep != nil { self.resumeAutoFocus() }
+                self.frameLens = [:]; self.frameIDs = []; self.sweep = nil
                 self.timeout?.cancel(); self.timeout = nil
                 self.collected = []; self.requested = 0; self.pendingID = nil; self.capturing = 0
                 self.ready = self.active
                 self.status = "Live preview. Nothing is saved until you capture."
-                self.onBurst?(frames, self.lensLabel)
+                self.onBurst?(frames, self.lensLabel, geometry)
             } else {
                 self.next(self.generation)
             }

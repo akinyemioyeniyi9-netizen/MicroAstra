@@ -23,6 +23,10 @@ object ResultProcessor {
         val provenance: ProvenanceInput,
         /** Plain-language outcome for the result screen. */
         val message: String,
+        /** B20: grey image the analysis tools work on (the stacked result, or the single photo's working copy). */
+        val analysis: AnalysisImage? = null,
+        /** B20: geometry of [analysis], for binding scale calibrations; null when the camera did not report it. */
+        val geometry: ScaleMeasurement.Geometry? = null,
     ) {
         val stacked: Boolean get() = resultPng != null
     }
@@ -61,16 +65,27 @@ object ResultProcessor {
         return Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888)
     }
 
-    fun process(instrument: Instrument, mode: CaptureMode, lens: String, frames: List<ByteArray>, now: Long, progress: (String) -> Unit = {}): Outcome {
+    fun process(
+        instrument: Instrument,
+        mode: CaptureMode,
+        lens: String,
+        frames: List<ByteArray>,
+        now: Long,
+        capture: CaptureGeometry? = null,
+        progress: (String) -> Unit = {},
+    ): Outcome {
         val originals = frames.map { it.size.toLong() to sha256Hex(it) }
         fun provenance(status: String?, w: Int?, h: Int?, shifts: List<Pair<Int, Int>>?, failed: Int?, rw: Int?, rh: Int?) = ProvenanceInput(
-            instrument, now, "android", mode, lens, mode.frames, originals, if (status == null) null else EngineBridge.version(), status, w, h, shifts, failed, rw, rh,
+            instrument, now, "android", mode, lens, mode.frames, originals, if (status == null) null else EngineBridge.version(), status, w, h, shifts, failed, rw, rh, capture,
         )
         if (frames.size < 2) {
             progress("Preparing photo")
             val display = frames.firstOrNull()?.let { decodeUpright(it, 2048) }
+            val working = frames.firstOrNull()?.let { decodeUpright(it, Gray8.MAX_SIDE) }
+            val analysis = working?.let { AnalysisImage(gray(it), it.width, it.height) }
             return Outcome(instrument, mode, frames, display, null, null, provenance(null, null, null, null, null, null, null),
-                if (display == null) "The photo could not be displayed, but the original is kept as captured." else "Single photo. Nothing was stacked.")
+                if (display == null) "The photo could not be displayed, but the original is kept as captured." else "Single photo. Nothing was stacked.",
+                analysis, analysis?.let { a -> capture?.at(a.width, a.height) })
         }
         val working = frames.mapIndexed { i, jpeg ->
             progress("Preparing frame ${i + 1} of ${frames.size}")
@@ -99,6 +114,10 @@ object ResultProcessor {
         val png = ByteArrayOutputStream().use { out -> check(result.compress(Bitmap.CompressFormat.PNG, 100, out)); out.toByteArray() }
         return Outcome(instrument, mode, frames, result, png, burst.shifts,
             provenance(status, first.width, first.height, burst.shifts, null, burst.width, burst.height),
-            "Stacked ${frames.size} frames on this device. Grey working copy, ${burst.width} × ${burst.height} px.")
+            "Stacked ${frames.size} frames on this device. Grey working copy, ${burst.width} × ${burst.height} px.",
+            AnalysisImage(burst.pixels, burst.width, burst.height), capture?.at(burst.width, burst.height))
     }
 }
+
+/** B20: a tightly packed GRAY8 image for the analysis tools (calibrate, measure, count). */
+class AnalysisImage(val pixels: ByteArray, val width: Int, val height: Int)
