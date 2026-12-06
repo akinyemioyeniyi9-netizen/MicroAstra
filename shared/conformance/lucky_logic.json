@@ -1,0 +1,91 @@
+{
+ "schema_version": 1,
+ "generator": "validation/b26/lucky_logic_fixture.py",
+ "purpose": "B26 shared rules: lucky-stack mode, wording and provenance record. Android (LuckyLogic.kt) and iOS (LuckyStack.swift) must both pass. Pure logic; noise values are engine estimates.",
+ "mode": {
+  "key": "lucky",
+  "label": "Planet",
+  "frames": 24,
+  "keep_percent": 25,
+  "operation": "ma_lucky_stack_gray8",
+  "limitations": "Lucky stack of a reduced grey working copy on this device: frames ranked by a sharpness score, the sharpest share aligned by whole-pixel translation to the sharpest frame and averaged; the rest were left out. A phone burst is far slower than a planetary video camera, so this picks steadier moments rather than freezing the air. No de-rotation, sub-pixel alignment or deconvolution. Noise values are estimates that include fine detail. Engineering output, not a measurement. Originals are unmodified."
+ },
+ "summary": [
+  {
+   "status": 0,
+   "frames": 24,
+   "selected": 6,
+   "stacked": 6,
+   "reference": 3,
+   "noise_reference": 6.71,
+   "noise_stack": 3.04,
+   "width": 920,
+   "height": 664,
+   "expected": "Stacked the sharpest 6 of 24 frames on this device, aligned to frame 4. Noise estimate 6.7 → 3.0 grey levels. Grey working copy, 920 × 664 px."
+  },
+  {
+   "status": 0,
+   "frames": 24,
+   "selected": 6,
+   "stacked": 5,
+   "reference": 0,
+   "noise_reference": 4.26,
+   "noise_stack": 2.05,
+   "width": 664,
+   "height": 920,
+   "expected": "Stacked the sharpest 5 of 24 frames on this device, aligned to frame 1. Noise estimate 4.3 → 2.1 grey levels. Grey working copy, 664 × 920 px. 1 of the sharpest frames could not be aligned and was left out."
+  },
+  {
+   "status": 0,
+   "frames": 24,
+   "selected": 6,
+   "stacked": 2,
+   "reference": 17,
+   "noise_reference": 9.0,
+   "noise_stack": 6.449,
+   "width": 920,
+   "height": 664,
+   "expected": "Stacked the sharpest 2 of 24 frames on this device, aligned to frame 18. Noise estimate 9.0 → 6.4 grey levels. Grey working copy, 920 × 664 px. 4 of the sharpest frames could not be aligned and were left out."
+  },
+  {
+   "status": 7,
+   "frames": 24,
+   "selected": 6,
+   "stacked": 1,
+   "reference": 2,
+   "noise_reference": 0.0,
+   "noise_stack": 0.0,
+   "width": 0,
+   "height": 0,
+   "expected": "Fewer than two of the sharpest frames could be aligned (too little detail, or the target moved more than 48 px), so nothing was stacked. The originals are kept as captured."
+  }
+ ],
+ "record": [
+  {
+   "keep_percent": 25,
+   "reference": 3,
+   "used": [
+    0,
+    3,
+    7,
+    12,
+    19,
+    23
+   ],
+   "noise_reference": 6.7049,
+   "noise_stack": 3.0449,
+   "expected": "{\"keep_percent\":25,\"reference_frame\":3,\"frames_used\":[0,3,7,12,19,23],\"noise_reference\":\"6.70\",\"noise_stack\":\"3.04\"}"
+  },
+  {
+   "keep_percent": 25,
+   "reference": 0,
+   "used": [
+    0,
+    1
+   ],
+   "noise_reference": 12.0,
+   "noise_stack": 0.004,
+   "expected": "{\"keep_percent\":25,\"reference_frame\":0,\"frames_used\":[0,1],\"noise_reference\":\"12.00\",\"noise_stack\":\"0.00\"}"
+  }
+ ]
+}

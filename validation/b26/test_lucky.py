@@ -101,5 +101,14 @@ class LuckyAcceptance(unittest.TestCase):
         self.assertEqual(status, MA_AMBIGUOUS)
 
 
+class LogicFixture(unittest.TestCase):
+    def test_lucky_logic_fixture_is_current(self):
+        import lucky_logic_fixture
+        before = lucky_logic_fixture.PATH.read_text(encoding="utf-8")
+        lucky_logic_fixture.main()
+        self.assertEqual(before, lucky_logic_fixture.PATH.read_text(encoding="utf-8"),
+                         "Regenerate with: python3 validation/b26/lucky_logic_fixture.py")
+
+
 if __name__ == "__main__":
     unittest.main()

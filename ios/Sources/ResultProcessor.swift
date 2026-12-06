@@ -25,11 +25,13 @@ public enum ResultProcessor {
         public let intrinsics: Intrinsics.Pinhole?
         /// B23: per-frame star alignment, for the result screen.
         public let stars: StarStackBridge.Result?
+        /// B26: per-frame sharpness and selection of a lucky stack, for the result screen.
+        public let lucky: LuckyBridge.Result?
         public var stacked: Bool { resultPNG != nil }
 
         public init(instrument: Instrument, mode: CaptureMode, originals: [Data], display: CGImage?, resultPNG: Data?, shifts: [[Int]]?,
                     provenance: ProvenanceInput, message: String, analysis: AnalysisImage? = nil, geometry: ScaleMeasurement.Geometry? = nil,
-                    intrinsics: Intrinsics.Pinhole? = nil, stars: StarStackBridge.Result? = nil) {
+                    intrinsics: Intrinsics.Pinhole? = nil, stars: StarStackBridge.Result? = nil, lucky: LuckyBridge.Result? = nil) {
             self.instrument = instrument
             self.mode = mode
             self.originals = originals
@@ -42,6 +44,7 @@ public enum ResultProcessor {
             self.geometry = geometry
             self.intrinsics = intrinsics
             self.stars = stars
+            self.lucky = lucky
         }
     }
 
@@ -111,6 +114,9 @@ public enum ResultProcessor {
                            analysis: analysis, geometry: analysis.flatMap { a in capture?.at(width: a.width, height: a.height) },
                            intrinsics: analysis.flatMap { a in capture?.intrinsics(width: a.width, height: a.height) })
         }
+        if mode == .lucky {
+            return lucky(instrument: instrument, mode: mode, frames: frames, capture: capture, provenance: provenance, progress: progress)
+        }
         let working: [CGImage?] = frames.enumerated().map { i, jpeg in
             progress("Preparing frame \(i + 1) of \(frames.count)")
             return decodeUpright(jpeg, maxSide: Gray8.maxSide)
@@ -173,6 +179,50 @@ public enum ResultProcessor {
                        provenance: provenance(status, width, height, shifts, nil, r.width, r.height), message: message,
                        analysis: AnalysisImage(pixels: pixels, width: r.width, height: r.height),
                        geometry: capture?.at(width: r.width, height: r.height), intrinsics: capture?.intrinsics(width: r.width, height: r.height), stars: r)
+    }
+
+    /// B26: lucky stack. Each frame is reduced to grey as it is decoded so a long burst never holds every image at once.
+    /// Same focus and zoom throughout, so geometry applies.
+    private static func lucky(instrument: Instrument, mode: CaptureMode, frames: [Data], capture: CaptureGeometry?,
+                              provenance: (String?, Int?, Int?, [[Int]]?, Int?, Int?, Int?) -> ProvenanceInput,
+                              progress: (String) -> Void) -> Outcome {
+        var grays: [[UInt8]] = []
+        var width = 0, height = 0
+        for (i, jpeg) in frames.enumerated() {
+            progress("Preparing frame \(i + 1) of \(frames.count)")
+            let pixels: [UInt8]? = autoreleasepool {
+                guard let image = decodeUpright(jpeg, maxSide: Gray8.maxSide), i == 0 || (image.width == width && image.height == height) else { return nil }
+                width = image.width
+                height = image.height
+                return gray(image)
+            }
+            guard let pixels else { break }
+            grays.append(pixels)
+        }
+        let display = decodeUpright(frames[0], maxSide: 2048)
+        guard grays.count == frames.count, width >= LuckyBridge.minSize, height >= LuckyBridge.minSize else {
+            return Outcome(instrument: instrument, mode: mode, originals: frames, display: display, resultPNG: nil, shifts: nil,
+                           provenance: provenance("DECODE_FAILED", width > 0 ? width : nil, height > 0 ? height : nil, nil, nil, nil, nil),
+                           message: "The frames could not be prepared for stacking. The originals are kept as captured.")
+        }
+        progress("Choosing the sharpest frames and stacking on device")
+        let r = LuckyBridge.stack(grays, width: width, height: height)
+        let status = StackSummary.statusName(r.status)
+        let message = LuckySummary.message(status: r.status, frames: frames.count, selected: r.selectedCount, stacked: r.stackedCount,
+                                           referenceFrame: r.referenceFrame, noiseReference: r.referenceNoise, noiseStack: r.stackNoise,
+                                           width: r.width, height: r.height)
+        guard r.status == EngineBridge.ok, let pixels = r.pixels, let result = grayImage(pixels, width: r.width, height: r.height),
+              let encoded = png(result) else {
+            return Outcome(instrument: instrument, mode: mode, originals: frames, display: display, resultPNG: nil, shifts: nil,
+                           provenance: provenance(status, width, height, nil, nil, nil, nil), message: message, lucky: r)
+        }
+        var record = provenance(status, width, height, r.shifts, nil, r.width, r.height)
+        record.lucky = LuckyRecord(keepPercent: LuckyBridge.keepPercent, referenceFrame: r.referenceFrame, framesUsed: r.framesUsed,
+                                   noiseReference: r.referenceNoise, noiseStack: r.stackNoise)
+        return Outcome(instrument: instrument, mode: mode, originals: frames, display: result, resultPNG: encoded, shifts: r.shifts,
+                       provenance: record, message: message, analysis: AnalysisImage(pixels: pixels, width: r.width, height: r.height),
+                       geometry: capture?.at(width: r.width, height: r.height), intrinsics: capture?.intrinsics(width: r.width, height: r.height),
+                       lucky: r)
     }
 
     /// B21: focus stack of a sweep. Frames differ in focus and magnification, so the result carries no scale geometry.

@@ -8,8 +8,9 @@ import Foundation
 /// Microscope only) a focus sweep merged by focus stacking.
 public enum CaptureMode: String, CaseIterable {
     /// `video` (B24) is microscope video; no frames go to the engine.
-    case single, stack, focus, stars, video
-    public var frames: Int { self == .single ? 1 : self == .stars ? 16 : self == .video ? 0 : 8 }
+    /// `lucky` (B26) is lucky imaging of a planet or the Moon.
+    case single, stack, focus, stars, video, lucky
+    public var frames: Int { self == .single ? 1 : self == .stars ? 16 : self == .lucky ? 24 : self == .video ? 0 : 8 }
     public var key: String { rawValue }
     public var label: String {
         switch self {
@@ -18,6 +19,7 @@ public enum CaptureMode: String, CaseIterable {
         case .focus: return "Focus"
         case .stars: return "Stars"
         case .video: return "Video"
+        case .lucky: return "Planet"
         }
     }
 
@@ -29,6 +31,7 @@ public enum CaptureMode: String, CaseIterable {
         case .focus: return "\(frames) frames across a short focus sweep, merged for depth of field"
         case .stars: return "\(frames) frames aligned on the stars (turn and shift) and stacked on device"
         case .video: return "Up to \(VideoPolicy.maxSeconds) s of video, no audio, kept as recorded"
+        case .lucky: return "\(frames) frames; the sharpest \(LuckyBridge.keepPercent) % aligned and stacked on device"
         }
     }
 
@@ -37,13 +40,14 @@ public enum CaptureMode: String, CaseIterable {
         switch self {
         case .focus: return "ma_focus_stack_gray8"
         case .stars: return "ma_star_stack_gray8"
+        case .lucky: return "ma_lucky_stack_gray8"
         case .video: return "none"
         default: return "ma_burst_stack_gray8"
         }
     }
 
     /// Modes offered for `instrument`: focus stacking and video are for close subjects only.
-    public static func available(_ instrument: Instrument) -> [CaptureMode] { instrument == .microscope ? [.single, .stack, .focus, .video] : [.single, .stack, .stars] }
+    public static func available(_ instrument: Instrument) -> [CaptureMode] { instrument == .microscope ? [.single, .stack, .focus, .video] : [.single, .stack, .lucky, .stars] }
 }
 
 /// A rear camera as the platform reports it. `closestFocusMetres` is nil when the lens reports no focus range.
@@ -172,11 +176,13 @@ public struct ProvenanceInput {
     public var resultHeight: Int?
     /// B20: optical geometry of the burst; nil when the camera did not report it (and for synthetic previews).
     public var geometry: CaptureGeometry?
+    /// B26: which frames the lucky stack used; nil for other modes.
+    public var lucky: LuckyRecord?
 
     public init(instrument: Instrument, createdMillis: Int64, platform: String, mode: CaptureMode, lens: String,
                 framesRequested: Int, originals: [(bytes: Int, sha256: String)], engineAbi: Int?, engineStatus: String?,
                 workingWidth: Int?, workingHeight: Int?, shifts: [[Int]]?, failedFrame: Int?, resultWidth: Int?, resultHeight: Int?,
-                geometry: CaptureGeometry? = nil) {
+                geometry: CaptureGeometry? = nil, lucky: LuckyRecord? = nil) {
         self.instrument = instrument
         self.createdMillis = createdMillis
         self.platform = platform
@@ -193,6 +199,7 @@ public struct ProvenanceInput {
         self.resultWidth = resultWidth
         self.resultHeight = resultHeight
         self.geometry = geometry
+        self.lucky = lucky
     }
 }
 
@@ -210,7 +217,15 @@ public enum Provenance {
         + "shifts_px lists rounded translations only. Engineering output, not an astrometric, photometric or limiting-magnitude claim. "
         + "Originals are unmodified."
 
-    public static func limitationsText(_ mode: CaptureMode) -> String { mode == .focus ? focusLimitations : mode == .stars ? starLimitations : limitations }
+    public static let luckyLimitations = "Lucky stack of a reduced grey working copy on this device: frames ranked by a sharpness score, "
+        + "the sharpest share aligned by whole-pixel translation to the sharpest frame and averaged; the rest were left out. "
+        + "A phone burst is far slower than a planetary video camera, so this picks steadier moments rather than freezing the air. "
+        + "No de-rotation, sub-pixel alignment or deconvolution. Noise values are estimates that include fine detail. "
+        + "Engineering output, not a measurement. Originals are unmodified."
+
+    public static func limitationsText(_ mode: CaptureMode) -> String {
+        mode == .focus ? focusLimitations : mode == .stars ? starLimitations : mode == .lucky ? luckyLimitations : limitations
+    }
 
     static func str(_ s: String) -> String {
         var out = "\""
@@ -252,6 +267,6 @@ public enum Provenance {
             + "\"frames_requested\":\(p.framesRequested),\"frames_captured\":\(p.originals.count),\"engine\":\(engine),"
             + "\"shifts_px\":\(shifts),\"failed_frame\":\(num(p.failedFrame)),\"result\":\(result),"
             + "\"originals\":[\(originals)],\"limitations\":\(str(limitationsText(p.mode)))"
-            + (p.geometry.map { ",\"geometry\":\($0.json())" } ?? "") + "}"
+            + (p.geometry.map { ",\"geometry\":\($0.json())" } ?? "") + (p.lucky.map { ",\"lucky\":\($0.json())" } ?? "") + "}"
     }
 }
