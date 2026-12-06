@@ -60,7 +60,8 @@ final class MeasurementConformanceTests: XCTestCase {
         for c in try load("measurement_logic.json")["capture_geometry_json"] as! [[String: Any]] {
             let focus = (c["focus"] as! [Any]).map { ($0 as? NSNumber)?.floatValue }
             let g = CaptureGeometry(cameraId: c["camera_id"] as! String, zoom: (c["zoom"] as! NSNumber).floatValue, focus: focus,
-                                    nearestFocus: (c["nearest_focus"] as! NSNumber).floatValue, focusUnit: c["focus_unit"] as! String)
+                                    nearestFocus: (c["nearest_focus"] as! NSNumber).floatValue, focusUnit: c["focus_unit"] as! String,
+                                    fieldOfViewDeg: (c["field_of_view_deg"] as? NSNumber)?.doubleValue)
             XCTAssertEqual(g.json(), c["expected"] as! String)
             XCTAssertNoThrow(try JSONSerialization.jsonObject(with: Data(g.json().utf8)))
             var p = ProvenanceInput(instrument: .microscope, createdMillis: 1, platform: "ios", mode: .single, lens: "Rear lens", framesRequested: 1,

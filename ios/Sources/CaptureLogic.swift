@@ -7,14 +7,15 @@ import Foundation
 /// Single photo; a burst aligned and stacked by the shared C++ engine (at most EngineBridge.maxFrames); or (B21,
 /// Microscope only) a focus sweep merged by focus stacking.
 public enum CaptureMode: String, CaseIterable {
-    case single, stack, focus
-    public var frames: Int { self == .single ? 1 : 8 }
+    case single, stack, focus, stars
+    public var frames: Int { self == .single ? 1 : self == .stars ? 16 : 8 }
     public var key: String { rawValue }
     public var label: String {
         switch self {
         case .single: return "Single"
         case .stack: return "Stack"
         case .focus: return "Focus"
+        case .stars: return "Stars"
         }
     }
 
@@ -24,14 +25,15 @@ public enum CaptureMode: String, CaseIterable {
         case .single: return "One standard photo"
         case .stack: return "\(frames) frames, aligned and stacked on device"
         case .focus: return "\(frames) frames across a short focus sweep, merged for depth of field"
+        case .stars: return "\(frames) frames aligned on the stars (turn and shift) and stacked on device"
         }
     }
 
     /// Engine operation recorded in provenance.
-    public var operation: String { self == .focus ? "ma_focus_stack_gray8" : "ma_burst_stack_gray8" }
+    public var operation: String { self == .focus ? "ma_focus_stack_gray8" : self == .stars ? "ma_star_stack_gray8" : "ma_burst_stack_gray8" }
 
     /// Modes offered for `instrument`: focus stacking is for close subjects only.
-    public static func available(_ instrument: Instrument) -> [CaptureMode] { instrument == .microscope ? [.single, .stack, .focus] : [.single, .stack] }
+    public static func available(_ instrument: Instrument) -> [CaptureMode] { instrument == .microscope ? [.single, .stack, .focus] : [.single, .stack, .stars] }
 }
 
 /// A rear camera as the platform reports it. `closestFocusMetres` is nil when the lens reports no focus range.
@@ -193,7 +195,12 @@ public enum Provenance {
         + "that is sharpest there after translation-only alignment. Frames differ in focus and magnification, so no scale applies. "
         + "Engineering output, not a measurement or depth claim. Originals are unmodified."
 
-    public static func limitationsText(_ mode: CaptureMode) -> String { mode == .focus ? focusLimitations : limitations }
+    public static let starLimitations = "Star stack of a reduced grey working copy on this device: frames aligned by rotation and translation "
+        + "from matched stars (no lens-distortion or field-rotation-centre model) and averaged; frames that did not match were left out. "
+        + "shifts_px lists rounded translations only. Engineering output, not an astrometric, photometric or limiting-magnitude claim. "
+        + "Originals are unmodified."
+
+    public static func limitationsText(_ mode: CaptureMode) -> String { mode == .focus ? focusLimitations : mode == .stars ? starLimitations : limitations }
 
     static func str(_ s: String) -> String {
         var out = "\""

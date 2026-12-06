@@ -243,6 +243,61 @@ typedef struct {
 ma_status ma_count_objects_gray8(ma_context *ctx, const ma_frame_v1 *frame, uint32_t polarity,
                                  uint32_t min_area_px, ma_object_v1 *out_objects, uint32_t capacity,
                                  ma_count_v1 *info);
+/* B23 star alignment, stacking and angular separation (core/src/star_stack.cpp).
+ * Stars are local maxima at least max(5 sigma, 8) above a local box-mean background (sigma from the
+ * median absolute deviation), measured by intensity-weighted centroid in a 7x7 window. Frames are
+ * aligned to a reference frame (of the three with the most stars, the one most frames align to) by a rigid
+ * transform (rotation + translation, no scale) found by matching star-pair distances among the 20 brightest
+ * stars and refined by least squares; a frame is aligned only with at least 5 matched stars and an
+ * unambiguous best transform. Aligned frames are resampled (bilinear) and averaged; output has the reference
+ * frame's size. Returns MA_AMBIGUOUS when fewer than two frames (including the reference) align.
+ * Synthetic-tested; no optical, astrometric or limiting-magnitude claim. */
+#define MA_CAP_STAR_STACK UINT64_C(512)
+#define MA_STAR_MAX_FRAMES 32u
+#define MA_STAR_MIN_SIZE 64u
+#define MA_STAR_MIN_MATCHES 5u
+typedef struct {
+    double x, y;    /* centroid, pixels */
+    double flux;    /* background-subtracted sum in the 7x7 window */
+    double peak;    /* background-subtracted maximum */
+    double fwhm_px; /* from the second moment, Gaussian equivalent */
+} ma_star_v1;
+typedef struct {
+    uint32_t struct_size, abi_version;
+    double noise;           /* robust background noise (sigma) */
+    double threshold;       /* detection threshold above background */
+    uint32_t stars_written; /* entries written (brightest first, at most capacity) */
+    uint32_t stars_total;
+} ma_star_list_v1;
+ma_status ma_detect_stars_gray8(ma_context *ctx, const ma_frame_v1 *frame, ma_star_v1 *out_stars,
+                                uint32_t capacity, ma_star_list_v1 *info);
+typedef struct {
+    uint32_t struct_size, abi_version;
+    uint32_t frame_count, width, height;
+    uint32_t reference_frame; /* frame the others were aligned to */
+    uint32_t aligned_mask;    /* bit i: frame i was aligned and stacked (reference included) */
+    /* frame i to reference: x' = cos(a) x - sin(a) y + dx, y' = sin(a) x + cos(a) y + dy */
+    double angle_deg[MA_STAR_MAX_FRAMES], dx[MA_STAR_MAX_FRAMES], dy[MA_STAR_MAX_FRAMES];
+    uint32_t matched[MA_STAR_MAX_FRAMES];   /* stars matched to the reference */
+    double residual_px[MA_STAR_MAX_FRAMES]; /* rms residual of matched stars */
+    uint32_t stars_reference;               /* stars detected in the reference */
+    uint32_t min_coverage;                  /* fewest aligned frames contributing to any output pixel */
+} ma_star_stack_v1;
+ma_status ma_star_stack_gray8(ma_context *ctx, const ma_frame_v1 *const *frames, uint32_t count,
+                              uint8_t *out_pixels, size_t out_capacity, ma_star_stack_v1 *info);
+typedef struct {
+    uint32_t struct_size, abi_version;
+    double fx, fy, cx, cy; /* pinhole intrinsics in pixels of the analysed image */
+    double focal_u_rel;    /* relative standard uncertainty of fx and fy */
+} ma_intrinsics_v1;
+typedef struct {
+    uint32_t struct_size, abi_version;
+    double angle_deg, angle_u_deg; /* standard uncertainty, k=1 */
+} ma_angle_v1;
+/* Angle between the viewing rays through two image points (pinhole model, no distortion), with
+ * first-order uncertainty from point placement (point_u_px per axis) and focal_u_rel. */
+ma_status ma_angular_separation(const ma_intrinsics_v1 *intrinsics, double x0, double y0, double x1,
+                                double y1, double point_u_px, ma_angle_v1 *out);
 #ifdef __cplusplus
 }
 #endif

@@ -27,6 +27,10 @@ object ResultProcessor {
         val analysis: AnalysisImage? = null,
         /** B20: geometry of [analysis], for binding scale calibrations; null when the camera did not report it. */
         val geometry: ScaleMeasurement.Geometry? = null,
+        /** B23: pinhole intrinsics of [analysis] from the reported field of view; null when unknown (no angles then). */
+        val intrinsics: Intrinsics.Pinhole? = null,
+        /** B23: per-frame star alignment, for the result screen. */
+        val stars: StarStackBridge.Result? = null,
     ) {
         val stacked: Boolean get() = resultPng != null
     }
@@ -85,7 +89,7 @@ object ResultProcessor {
             val analysis = working?.let { AnalysisImage(gray(it), it.width, it.height) }
             return Outcome(instrument, mode, frames, display, null, null, provenance(null, null, null, null, null, null, null),
                 if (display == null) "The photo could not be displayed, but the original is kept as captured." else "Single photo. Nothing was stacked.",
-                analysis, analysis?.let { a -> capture?.at(a.width, a.height) })
+                analysis, analysis?.let { a -> capture?.at(a.width, a.height) }, analysis?.let { a -> capture?.intrinsics(a.width, a.height) })
         }
         val working = frames.mapIndexed { i, jpeg ->
             progress("Preparing frame ${i + 1} of ${frames.size}")
@@ -98,6 +102,7 @@ object ResultProcessor {
             return Outcome(instrument, mode, frames, display, null, null, provenance("DECODE_FAILED", first?.width, first?.height, null, null, null, null),
                 "The frames could not be prepared for stacking. The originals are kept as captured.")
         }
+        if (mode == CaptureMode.STARS) return stars(instrument, mode, frames, display, working.map { gray(it!!) }, first.width, first.height, capture, ::provenance, progress)
         if (mode == CaptureMode.FOCUS) return focus(instrument, mode, frames, display, working.map { gray(it!!) }, first.width, first.height, capture, ::provenance, progress)
         progress("Aligning and stacking on device")
         val burst = EngineBridge.burstStack(working.map { gray(it!!) }, first.width, first.height)
@@ -116,7 +121,27 @@ object ResultProcessor {
         return Outcome(instrument, mode, frames, result, png, burst.shifts,
             provenance(status, first.width, first.height, burst.shifts, null, burst.width, burst.height),
             "Stacked ${frames.size} frames on this device. Grey working copy, ${burst.width} × ${burst.height} px.",
-            AnalysisImage(burst.pixels, burst.width, burst.height), capture?.at(burst.width, burst.height))
+            AnalysisImage(burst.pixels, burst.width, burst.height), capture?.at(burst.width, burst.height), capture?.intrinsics(burst.width, burst.height))
+    }
+
+    /** B23: star alignment (rotation + translation) and mean stack. Same focus and zoom throughout, so geometry applies. */
+    private fun stars(
+        instrument: Instrument, mode: CaptureMode, frames: List<ByteArray>, display: Bitmap?, grays: List<ByteArray>, width: Int, height: Int,
+        capture: CaptureGeometry?, provenance: (String?, Int?, Int?, List<Pair<Int, Int>>?, Int?, Int?, Int?) -> ProvenanceInput, progress: (String) -> Unit,
+    ): Outcome {
+        progress("Finding stars and aligning on device")
+        val r = StarStackBridge.stack(grays, width, height)
+        val status = StackSummary.statusName(r.status)
+        val message = StarSummary.message(r.status, frames.size, r.alignedCount, r.starsReference, r.width, r.height)
+        val pixels = r.pixels
+        if (r.status != EngineBridge.OK || pixels == null) {
+            return Outcome(instrument, mode, frames, display, null, null, provenance(status, width, height, null, null, null, null), message, stars = r)
+        }
+        val shifts = r.transforms.map { kotlin.math.round(it.dx).toInt() to kotlin.math.round(it.dy).toInt() }
+        val result = grayBitmap(pixels, r.width, r.height)
+        val png = ByteArrayOutputStream().use { out -> check(result.compress(Bitmap.CompressFormat.PNG, 100, out)); out.toByteArray() }
+        return Outcome(instrument, mode, frames, result, png, shifts, provenance(status, width, height, shifts, null, r.width, r.height), message,
+            AnalysisImage(pixels, r.width, r.height), capture?.at(r.width, r.height), capture?.intrinsics(r.width, r.height), r)
     }
 
     /** B21: focus stack of a sweep. Frames differ in focus and magnification, so the result carries no scale geometry. */

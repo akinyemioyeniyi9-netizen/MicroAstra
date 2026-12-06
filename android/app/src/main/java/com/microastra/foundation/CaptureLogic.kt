@@ -16,6 +16,7 @@ enum class CaptureMode(val frames: Int, val key: String, val label: String) {
     SINGLE(1, "single", "Single"),
     STACK(8, "stack", "Stack"),
     FOCUS(8, "focus", "Focus"),
+    STARS(16, "stars", "Stars"),
     ;
 
     /** One line for the mode screen. */
@@ -23,15 +24,20 @@ enum class CaptureMode(val frames: Int, val key: String, val label: String) {
         SINGLE -> "One standard photo"
         STACK -> "$frames frames, aligned and stacked on device"
         FOCUS -> "$frames frames across a short focus sweep, merged for depth of field"
+        STARS -> "$frames frames aligned on the stars (turn and shift) and stacked on device"
     }
 
     /** Engine operation recorded in provenance. */
-    val operation: String get() = if (this == FOCUS) "ma_focus_stack_gray8" else "ma_burst_stack_gray8"
+    val operation: String get() = when (this) {
+        FOCUS -> "ma_focus_stack_gray8"
+        STARS -> "ma_star_stack_gray8"
+        else -> "ma_burst_stack_gray8"
+    }
 
     companion object {
         /** Modes offered for [instrument]: focus stacking is for close subjects only. */
         fun available(instrument: Instrument): List<CaptureMode> =
-            if (instrument == Instrument.Microscope) listOf(SINGLE, STACK, FOCUS) else listOf(SINGLE, STACK)
+            if (instrument == Instrument.Microscope) listOf(SINGLE, STACK, FOCUS) else listOf(SINGLE, STACK, STARS)
     }
 }
 
@@ -144,7 +150,16 @@ object Provenance {
         "that is sharpest there after translation-only alignment. Frames differ in focus and magnification, so no scale applies. " +
         "Engineering output, not a measurement or depth claim. Originals are unmodified."
 
-    fun limitationsText(mode: CaptureMode): String = if (mode == CaptureMode.FOCUS) FOCUS_LIMITATIONS else LIMITATIONS
+    const val STAR_LIMITATIONS = "Star stack of a reduced grey working copy on this device: frames aligned by rotation and translation " +
+        "from matched stars (no lens-distortion or field-rotation-centre model) and averaged; frames that did not match were left out. " +
+        "shifts_px lists rounded translations only. Engineering output, not an astrometric, photometric or limiting-magnitude claim. " +
+        "Originals are unmodified."
+
+    fun limitationsText(mode: CaptureMode): String = when (mode) {
+        CaptureMode.FOCUS -> FOCUS_LIMITATIONS
+        CaptureMode.STARS -> STAR_LIMITATIONS
+        else -> LIMITATIONS
+    }
 
     private fun str(s: String): String = buildString {
         append('"')

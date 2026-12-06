@@ -73,6 +73,7 @@ final class FocusStackTests: XCTestCase {
             XCTAssertEqual(CaptureMode.available(i).map(\.key), modes[i.rawValue] as! [String])
         }
         XCTAssertEqual(CaptureMode.focus.frames, modes["focus_frames"] as! Int)
+        XCTAssertEqual(CaptureMode.stars.frames, modes["stars_frames"] as! Int)
         let p = f["focus_provenance"] as! [String: Any]
         let working = p["working"] as! [Int], result = p["result"] as! [Int]
         let input = ProvenanceInput(instrument: .microscope, createdMillis: (p["created_ms"] as! NSNumber).int64Value, platform: "test", mode: .focus,

@@ -319,8 +319,10 @@
   ],
   "Telescope": [
    "single",
-   "stack"
+   "stack",
+   "stars"
   ],
-  "focus_frames": 8
+  "focus_frames": 8,
+  "stars_frames": 16
  }
 }

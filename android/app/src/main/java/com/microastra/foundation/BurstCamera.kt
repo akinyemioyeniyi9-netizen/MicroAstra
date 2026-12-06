@@ -45,7 +45,7 @@ class BurstCamera(context: Context, private val events: Events) {
          * distance each frame reported (diopters, null when not reported) and the lens's closest focus in diopters
          * (0 for fixed focus). Used to bind scale calibrations (B20) and plan focus sweeps (B21).
          */
-        fun geometry(cameraId: String, zoom: Float, focusDiopters: List<Float?>, minimumFocusDiopters: Float) {}
+        fun geometry(cameraId: String, zoom: Float, focusDiopters: List<Float?>, minimumFocusDiopters: Float, fieldOfViewDeg: Double?) {}
 
         fun failed(message: String)
     }
@@ -69,6 +69,7 @@ class BurstCamera(context: Context, private val events: Events) {
     private var focusValues = mutableListOf<Float?>()
     private var manualFocus = false
     @Volatile private var previewFocus: Float? = null
+    private var fieldOfView: Double? = null
     private var collected = mutableListOf<ByteArray>()
     private var requested = 0
     private var timeout: Runnable? = null
@@ -106,6 +107,11 @@ class BurstCamera(context: Context, private val events: Events) {
                 manualFocus = minimumFocusDiopters > 0f &&
                     chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES)?.contains(CameraMetadata.CONTROL_AF_MODE_OFF) == true
                 previewFocus = null
+                val sensor = chars.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+                fieldOfView = Intrinsics.fieldOfViewDeg(
+                    (chars.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.minOrNull() ?: 0f).toDouble(),
+                    sensor?.let { max(it.width, it.height).toDouble() } ?: 0.0,
+                )
                 val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: error("Camera streams unavailable")
                 val jpeg = largest(map.getOutputSizes(ImageFormat.JPEG), 12_000_000L) ?: error("JPEG unavailable")
                 val aspect = jpeg.width.toDouble() / jpeg.height
@@ -293,10 +299,11 @@ class BurstCamera(context: Context, private val events: Events) {
                 val id = lensId
                 val z = zoom
                 val closest = minimumFocusDiopters
+                val fov = fieldOfView
                 requested = 0
                 collected = mutableListOf()
                 ui {
-                    events.geometry(id, z, focus, closest)
+                    events.geometry(id, z, focus, closest, fov)
                     events.burst(frames)
                     events.status("Live preview. Nothing is saved until you capture.", true)
                 }

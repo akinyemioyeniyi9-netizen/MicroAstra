@@ -32,6 +32,7 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     private var timeout: DispatchWorkItem?
     private var lensLabel = "Rear lens"
     private var cameraID = ""
+    private var fieldOfView: Double?
     /// Per-frame lens position (0...1) and zoom read as each photo is taken, keyed by photo settings id (B20).
     private var frameLens: [Int64: (Float, Float)] = [:]
     private var frameIDs: [Int64] = []
@@ -134,6 +135,8 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
                 device.unlockForConfiguration()
             }
             let steps: [Double] = device.maxAvailableVideoZoomFactor >= 2 ? [1, 2] : [1]
+            let reported = Double(device.activeFormat.videoFieldOfView)
+            let fov: Double? = reported > 0 && reported < 180 ? reported : nil
             self.session.startRunning()
             let running = self.session.isRunning
             DispatchQueue.main.async {
@@ -143,6 +146,7 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
                 self.ready = running
                 self.lensLabel = "Rear lens · \(device.localizedName)"
                 self.cameraID = device.uniqueID
+                self.fieldOfView = fov
                 self.lens = self.lensLabel
                 self.zoomSteps = steps
                 self.zoom = 1
@@ -267,7 +271,7 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         let values = frameIDs.prefix(collected.count).map { frameLens[$0] }
         let applied = values.compactMap { $0?.1 }.first ?? Float(self.zoom)
         return CaptureGeometry(cameraId: cameraID, zoom: applied, focus: values.map { $0.map { $0.0 * 100 } }, nearestFocus: 0,
-                               focusUnit: CaptureGeometry.lensPositionPercent)
+                               focusUnit: CaptureGeometry.lensPositionPercent, fieldOfViewDeg: fieldOfView)
     }
 
     private func abort(_ message: String) {

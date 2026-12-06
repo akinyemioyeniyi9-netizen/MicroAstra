@@ -55,7 +55,8 @@ class MeasurementConformanceTest {
         load("measurement_logic.json").objects("capture_geometry_json").forEach {
             val a = it.getJSONArray("focus")
             val focus = (0 until a.length()).map { i -> if (a.isNull(i)) null else a.getDouble(i).toFloat() }
-            val g = CaptureGeometry(it.getString("camera_id"), it.getDouble("zoom").toFloat(), focus, it.getDouble("nearest_focus").toFloat(), it.getString("focus_unit"))
+            val g = CaptureGeometry(it.getString("camera_id"), it.getDouble("zoom").toFloat(), focus, it.getDouble("nearest_focus").toFloat(), it.getString("focus_unit"),
+                if (it.has("field_of_view_deg")) it.getDouble("field_of_view_deg") else null)
             assertEquals(it.getString("expected"), g.json())
             JSONObject(g.json())
             val p = ProvenanceInput(Instrument.Microscope, 1L, "android", CaptureMode.SINGLE, "Rear lens", 1, emptyList(), null, null, null, null, null, null, null, null)

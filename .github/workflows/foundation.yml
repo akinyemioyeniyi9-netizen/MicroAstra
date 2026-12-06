@@ -37,6 +37,8 @@ jobs:
         run: MICROASTRA_CORE_LIB="$PWD/build/libmicroastra_core_host.so" python3 -m unittest discover -s validation/b21 -p 'test_*.py'
       - name: B22 object counting acceptance on synthetic disc scenes
         run: MICROASTRA_CORE_LIB="$PWD/build/libmicroastra_core_host.so" python3 -m unittest discover -s validation/b22 -p 'test_*.py'
+      - name: B23 star alignment and stacking acceptance on synthetic star fields
+        run: MICROASTRA_CORE_LIB="$PWD/build/libmicroastra_core_host.so" python3 -m unittest discover -s validation/b23 -p 'test_*.py'
   sanitizers:
     # AddressSanitizer and UndefinedBehaviorSanitizer over every core test.
     runs-on: ubuntu-latest

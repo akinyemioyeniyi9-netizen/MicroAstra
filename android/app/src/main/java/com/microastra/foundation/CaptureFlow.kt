@@ -175,7 +175,7 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
                 val image = o?.analysis
                 if (image == null) LaunchedEffect(Unit) { stage = Stage.RESULT }
                 else if (tool == AnalysisTool.COUNT) CountScreen(accent, image, o.geometry, calibrations, onBack = { stage = Stage.RESULT })
-                else AnalysisScreen(tool, accent, image, o.geometry, calibrations, onBack = { stage = Stage.RESULT })
+                else AnalysisScreen(tool, accent, image, o.geometry, calibrations, onBack = { stage = Stage.RESULT }, intrinsics = o.intrinsics)
             }
         }
         if (sunSheet) SunSafetySheet(onCancel = { sunSheet = false }) {
@@ -397,8 +397,8 @@ private fun CameraScreen(
                 progress = captured to requested
             }
 
-            override fun geometry(cameraId: String, zoom: Float, focusDiopters: List<Float?>, minimumFocusDiopters: Float) {
-                burstGeometry = CaptureGeometry(cameraId, zoom, focusDiopters, minimumFocusDiopters)
+            override fun geometry(cameraId: String, zoom: Float, focusDiopters: List<Float?>, minimumFocusDiopters: Float, fieldOfViewDeg: Double?) {
+                burstGeometry = CaptureGeometry(cameraId, zoom, focusDiopters, minimumFocusDiopters, fieldOfViewDeg = fieldOfViewDeg)
             }
 
             override fun burst(frames: List<ByteArray>) {
@@ -457,6 +457,7 @@ private fun CameraScreen(
                         CaptureMode.SINGLE -> "SINGLE PHOTO"
                         CaptureMode.STACK -> "STACK · ${mode.frames} FRAMES"
                         CaptureMode.FOCUS -> "FOCUS SWEEP · ${mode.frames} FRAMES"
+                        CaptureMode.STARS -> "STARS · ${mode.frames} FRAMES"
                     },
                     Modifier.align(Alignment.TopStart).padding(12.dp),
                 )
@@ -504,7 +505,7 @@ private fun ResultScreen(
     val colors = LocalBrandColors.current
     val stack = outcome?.mode != CaptureMode.SINGLE
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-        FlowTopBar(if (outcome?.mode == CaptureMode.FOCUS) "Focus stack" else if (stack) "Stacked result" else "Photo", onBack) {}
+        FlowTopBar(if (outcome?.mode == CaptureMode.FOCUS) "Focus stack" else if (outcome?.mode == CaptureMode.STARS) "Star stack" else if (stack) "Stacked result" else "Photo", onBack) {}
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val config = LocalConfiguration.current
             Box(
@@ -528,7 +529,7 @@ private fun ResultScreen(
                     } else {
                         Text(outcome?.message ?: saveError.ifEmpty { "No result." }, style = MaterialTheme.typography.bodyMedium, color = colors.text)
                     }
-                    Text(if (outcome?.mode == CaptureMode.FOCUS) "Shared C++ engine · translation registration · per-pixel sharpest frame" else "Shared C++ engine · translation registration · aligned mean stack", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                    Text(if (outcome?.mode == CaptureMode.FOCUS) "Shared C++ engine · translation registration · per-pixel sharpest frame" else if (outcome?.mode == CaptureMode.STARS) "Shared C++ engine · star matching (turn and shift) · aligned mean stack" else "Shared C++ engine · translation registration · aligned mean stack", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
                 }
             }
             SectionLabel("Details", Modifier.padding(start = 4.dp))
@@ -537,18 +538,18 @@ private fun ResultScreen(
                     val o = outcome
                     InfoRow(null, accent, "Frames requested", null, (o?.mode ?: CaptureMode.STACK).frames.toString())
                     Hairline()
-                    InfoRow(null, accent, "Frames aligned", null, if (o == null) "—" else (o.shifts?.size ?: 0).toString())
+                    InfoRow(null, accent, "Frames aligned", null, if (o == null) "—" else (o.stars?.takeIf { it.status == EngineBridge.OK }?.alignedCount ?: o.shifts?.size ?: 0).toString())
                     Hairline()
                     InfoRow(null, accent, "Largest shift", null, o?.shifts?.let { StackSummary.formatShift(StackSummary.largestShift(it)) } ?: "—")
                     Hairline()
                     InfoRow(null, accent, "Originals kept", null, if (synthetic) "None · synthetic" else if (saved != null) "Yes · saved on this device" else "Yes · with the result")
                 }
             }
-            if (instrument == Instrument.Microscope && outcome?.analysis != null && processing.isEmpty()) {
+            if (outcome?.analysis != null && processing.isEmpty()) {
                 SectionLabel("Analyse", Modifier.padding(start = 4.dp))
                 GlassPanel(Modifier.fillMaxWidth(), corner = 18.dp) {
                     Column {
-                        AnalysisTool.entries.forEachIndexed { i, t ->
+                        AnalysisTool.available(instrument).forEachIndexed { i, t ->
                             if (i > 0) Hairline()
                             InfoRow(Glyph.ARROW_OUT, accent, t.title, null, onClick = { analyse(t) })
                         }

@@ -23,13 +23,18 @@ data class Observation(
 // Identity (instrument, time, id) is encoded in the name: a single original "<name>.jpg" or a result-set directory
 // "<name>.result/" holding frame_N.jpg, optional result.png and provenance.json. One deletion removes everything.
 class ObservationStore(private val root: File) {
+    companion object {
+        /** Largest capture set kept as one result (Stars and later modes take more frames than the burst stack). */
+        const val MAX_ORIGINALS = 32
+    }
+
     init {
         // Recover only our uncommitted files; never delete committed observations.
         root.listFiles()?.filter { (it.name.endsWith(".jpg.pending") || it.name.endsWith(".result.pending")) && runCatching { it.canonicalFile.parentFile == root.canonicalFile }.getOrDefault(false) }
             ?.forEach { it.deleteRecursively() }
     }
     private val namePattern = Regex("^(Microscope|Telescope)_([0-9]+)_([0-9a-f-]{36})\\.(jpg|result)$")
-    private val framePattern = Regex("^frame_([0-9])\\.jpg$")
+    private val framePattern = Regex("^frame_(0|[1-9][0-9]?)\\.jpg$")
     private fun isJpeg(bytes: ByteArray) = bytes.size >= 4 && bytes[0] == 0xff.toByte() && bytes[1] == 0xd8.toByte() &&
         bytes[bytes.size - 2] == 0xff.toByte() && bytes.last() == 0xd9.toByte()
     private fun isPng(bytes: ByteArray) = bytes.size >= 8 && bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))
@@ -40,7 +45,7 @@ class ObservationStore(private val root: File) {
      * produced one, and [provenanceJson]. Written to a pending directory and committed by one rename.
      */
     @Synchronized fun saveResult(instrument: Instrument, originals: List<ByteArray>, resultPng: ByteArray?, provenanceJson: String, now: Long): Observation {
-        require(now >= 0 && originals.size in 1..EngineBridge.MAX_FRAMES && originals.all(::isJpeg)) { "Invalid originals" }
+        require(now >= 0 && originals.size in 1..MAX_ORIGINALS && originals.all(::isJpeg)) { "Invalid originals" }
         require(resultPng == null || isPng(resultPng)) { "Invalid result image" }
         require(provenanceJson.startsWith("{") && provenanceJson.endsWith("}")) { "Invalid provenance" }
         if (!root.isDirectory && !root.mkdirs()) error("Local storage unavailable")

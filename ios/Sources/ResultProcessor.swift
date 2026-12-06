@@ -21,10 +21,15 @@ public enum ResultProcessor {
         public let analysis: AnalysisImage?
         /// B20: geometry of `analysis`, for binding scale calibrations; nil when the camera did not report it.
         public let geometry: ScaleMeasurement.Geometry?
+        /// B23: pinhole intrinsics of `analysis` from the reported field of view; nil when unknown (no angles then).
+        public let intrinsics: Intrinsics.Pinhole?
+        /// B23: per-frame star alignment, for the result screen.
+        public let stars: StarStackBridge.Result?
         public var stacked: Bool { resultPNG != nil }
 
         public init(instrument: Instrument, mode: CaptureMode, originals: [Data], display: CGImage?, resultPNG: Data?, shifts: [[Int]]?,
-                    provenance: ProvenanceInput, message: String, analysis: AnalysisImage? = nil, geometry: ScaleMeasurement.Geometry? = nil) {
+                    provenance: ProvenanceInput, message: String, analysis: AnalysisImage? = nil, geometry: ScaleMeasurement.Geometry? = nil,
+                    intrinsics: Intrinsics.Pinhole? = nil, stars: StarStackBridge.Result? = nil) {
             self.instrument = instrument
             self.mode = mode
             self.originals = originals
@@ -35,6 +40,8 @@ public enum ResultProcessor {
             self.message = message
             self.analysis = analysis
             self.geometry = geometry
+            self.intrinsics = intrinsics
+            self.stars = stars
         }
     }
 
@@ -101,7 +108,8 @@ public enum ResultProcessor {
             return Outcome(instrument: instrument, mode: mode, originals: frames, display: display, resultPNG: nil, shifts: nil,
                            provenance: provenance(nil, nil, nil, nil, nil, nil, nil),
                            message: display == nil ? "The photo could not be displayed, but the original is kept as captured." : "Single photo. Nothing was stacked.",
-                           analysis: analysis, geometry: analysis.flatMap { a in capture?.at(width: a.width, height: a.height) })
+                           analysis: analysis, geometry: analysis.flatMap { a in capture?.at(width: a.width, height: a.height) },
+                           intrinsics: analysis.flatMap { a in capture?.intrinsics(width: a.width, height: a.height) })
         }
         let working: [CGImage?] = frames.enumerated().map { i, jpeg in
             progress("Preparing frame \(i + 1) of \(frames.count)")
@@ -117,6 +125,10 @@ public enum ResultProcessor {
             return Outcome(instrument: instrument, mode: mode, originals: frames, display: display, resultPNG: nil, shifts: nil,
                            provenance: provenance("DECODE_FAILED", firstImage?.width, firstImage?.height, nil, nil, nil, nil),
                            message: "The frames could not be prepared for stacking. The originals are kept as captured.")
+        }
+        if mode == .stars {
+            return stars(instrument: instrument, mode: mode, frames: frames, display: display, grays: grays, width: first.width, height: first.height,
+                         capture: capture, provenance: provenance, progress: progress)
         }
         if mode == .focus {
             return focus(instrument: instrument, mode: mode, frames: frames, display: display, grays: grays, width: first.width, height: first.height,
@@ -138,7 +150,29 @@ public enum ResultProcessor {
                        provenance: provenance(status, first.width, first.height, burst.shifts, nil, burst.width, burst.height),
                        message: "Stacked \(frames.count) frames on this device. Grey working copy, \(burst.width) × \(burst.height) px.",
                        analysis: AnalysisImage(pixels: pixels, width: burst.width, height: burst.height),
-                       geometry: capture?.at(width: burst.width, height: burst.height))
+                       geometry: capture?.at(width: burst.width, height: burst.height),
+                       intrinsics: capture?.intrinsics(width: burst.width, height: burst.height))
+    }
+
+    /// B23: star alignment (rotation + translation) and mean stack. Same focus and zoom throughout, so geometry applies.
+    private static func stars(instrument: Instrument, mode: CaptureMode, frames: [Data], display: CGImage?, grays: [[UInt8]], width: Int, height: Int,
+                              capture: CaptureGeometry?, provenance: (String?, Int?, Int?, [[Int]]?, Int?, Int?, Int?) -> ProvenanceInput,
+                              progress: (String) -> Void) -> Outcome {
+        progress("Finding stars and aligning on device")
+        let r = StarStackBridge.stack(grays, width: width, height: height)
+        let status = StackSummary.statusName(r.status)
+        let message = StarSummary.message(status: r.status, frames: frames.count, aligned: r.alignedCount, starsReference: r.starsReference,
+                                          width: r.width, height: r.height)
+        guard r.status == EngineBridge.ok, let pixels = r.pixels, let result = grayImage(pixels, width: r.width, height: r.height),
+              let encoded = png(result) else {
+            return Outcome(instrument: instrument, mode: mode, originals: frames, display: display, resultPNG: nil, shifts: nil,
+                           provenance: provenance(status, width, height, nil, nil, nil, nil), message: message, stars: r)
+        }
+        let shifts = r.transforms.map { [Int($0.dx.rounded()), Int($0.dy.rounded())] }
+        return Outcome(instrument: instrument, mode: mode, originals: frames, display: result, resultPNG: encoded, shifts: shifts,
+                       provenance: provenance(status, width, height, shifts, nil, r.width, r.height), message: message,
+                       analysis: AnalysisImage(pixels: pixels, width: r.width, height: r.height),
+                       geometry: capture?.at(width: r.width, height: r.height), intrinsics: capture?.intrinsics(width: r.width, height: r.height), stars: r)
     }
 
     /// B21: focus stack of a sweep. Frames differ in focus and magnification, so the result carries no scale geometry.

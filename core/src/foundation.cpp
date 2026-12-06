@@ -20,6 +20,7 @@ extern "C" ma_status ma_query_capabilities(uint32_t requested_abi, uint64_t *out
     flags |= MA_CAP_SCALE_CALIBRATION;
     flags |= MA_CAP_FOCUS_STACK;
     flags |= MA_CAP_OBJECT_COUNT;
+    flags |= MA_CAP_STAR_STACK;
     *out_flags = flags;
     return MA_OK;
 }

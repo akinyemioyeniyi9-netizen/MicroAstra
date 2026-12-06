@@ -249,6 +249,18 @@
    "focus": [],
    "nearest_focus": 4.25,
    "expected": "{\"camera_id\":\"2\",\"zoom_x1000\":1500,\"focus_unit\":\"diopters\",\"focus_x10000\":[],\"burst_focus_x10000\":null,\"nearest_focus_x10000\":42500}"
+  },
+  {
+   "camera_id": "0",
+   "zoom": 2.0,
+   "focus_unit": "diopters",
+   "focus": [
+    0.0,
+    0.0
+   ],
+   "nearest_focus": 10.0,
+   "field_of_view_deg": 73.25,
+   "expected": "{\"camera_id\":\"0\",\"zoom_x1000\":2000,\"focus_unit\":\"diopters\",\"focus_x10000\":[0,0],\"burst_focus_x10000\":0,\"nearest_focus_x10000\":100000,\"field_of_view_deg_x10000\":732500}"
   }
  ]
 }

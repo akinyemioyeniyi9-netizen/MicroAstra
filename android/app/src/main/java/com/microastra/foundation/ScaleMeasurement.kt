@@ -112,6 +112,8 @@ data class CaptureGeometry(
     val focus: List<Float?>,
     val nearestFocus: Float,
     val focusUnit: String = DIOPTERS,
+    /** B23: field of view across the image's long side at zoom 1, degrees, as the platform reports it; null if unknown. */
+    val fieldOfViewDeg: Double? = null,
 ) {
     /** Focus of the whole burst for calibration binding (see [ScaleMeasurement.burstFocus]). */
     val burstFocus: Double? get() = ScaleMeasurement.burstFocus(focus.map { it?.toDouble() })
@@ -125,8 +127,13 @@ data class CaptureGeometry(
         val values = focus.joinToString(",", "[", "]") { it?.let { v -> fx(v.toDouble(), 10_000.0).toString() } ?: "null" }
         val burst = burstFocus?.let { fx(it, 10_000.0).toString() } ?: "null"
         return "{\"camera_id\":\"${safe(cameraId)}\",\"zoom_x1000\":${fx(zoom.toDouble(), 1000.0)},\"focus_unit\":\"${safe(focusUnit)}\"," +
-            "\"focus_x10000\":$values,\"burst_focus_x10000\":$burst,\"nearest_focus_x10000\":${fx(nearestFocus.toDouble(), 10_000.0)}}"
+            "\"focus_x10000\":$values,\"burst_focus_x10000\":$burst,\"nearest_focus_x10000\":${fx(nearestFocus.toDouble(), 10_000.0)}" +
+            (fieldOfViewDeg?.let { ",\"field_of_view_deg_x10000\":${fx(it, 10_000.0)}" } ?: "") + "}"
     }
+
+    /** B23: pinhole intrinsics for an analysis image of [width] x [height] from this burst; null without a field of view. */
+    fun intrinsics(width: Int, height: Int): Intrinsics.Pinhole? =
+        fieldOfViewDeg?.let { Intrinsics.fromFieldOfView(it, width, height, zoom.toDouble()) }
 
     companion object {
         const val DIOPTERS = "diopters"

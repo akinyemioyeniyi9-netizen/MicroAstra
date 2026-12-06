@@ -46,6 +46,10 @@ class ObservationStoreTest {
             assertThrows(IllegalArgumentException::class.java) { store.saveResult(Instrument.Microscope,listOf(byteArrayOf(1)),null,"{}",1) }
             assertThrows(IllegalArgumentException::class.java) { store.saveResult(Instrument.Microscope,listOf(a),byteArrayOf(1,2,3,4,5,6,7,8),"{}",1) }
             assertThrows(IllegalArgumentException::class.java) { store.saveResult(Instrument.Microscope,emptyList(),null,"{}",1) }
+            // A 16-frame Stars set saves; more than MAX_ORIGINALS is refused.
+            val stars=store.saveResult(Instrument.Telescope,List(16){a},png,"{}",202)
+            assertEquals(16,stars.originals.size); assertTrue(store.delete(stars.id))
+            assertThrows(IllegalArgumentException::class.java) { store.saveResult(Instrument.Telescope,List(ObservationStore.MAX_ORIGINALS+1){a},null,"{}",1) }
             java.io.File(root,"Microscope_1_00000000-0000-0000-0000-000000000000.result.pending").mkdir()
             ObservationStore(root)
             assertFalse(java.io.File(root,"Microscope_1_00000000-0000-0000-0000-000000000000.result.pending").exists())

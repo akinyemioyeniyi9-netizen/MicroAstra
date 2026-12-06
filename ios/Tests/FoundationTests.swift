@@ -3,7 +3,7 @@ import MicroAstraFoundation
 final class FoundationTests: XCTestCase {
     func testABIVersion() { XCTAssertEqual(EngineBridge.abiVersion, 1) }
     // Summary, GRAY8, CPU, registration, aligned stack, burst stack, scale calibration, focus stack, object count (core/include/microastra.h).
-    func testCapabilities() { XCTAssertEqual(EngineBridge.capabilityFlags, 511) }
+    func testCapabilities() { XCTAssertEqual(EngineBridge.capabilityFlags, 1023) }
     func testRestrictedReferenceOperation() { XCTAssertTrue(EngineBridge.referenceComparisonAvailable) }
     func testEngineRejectsInvalidInput() {
         XCTAssertEqual(EngineBridge.register(reference: [1, 2], moving: [1, 2], width: 1, height: 2, radius: 1).status, EngineBridge.invalidArgument)
