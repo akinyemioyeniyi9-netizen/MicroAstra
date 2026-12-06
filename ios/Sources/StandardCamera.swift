@@ -18,7 +18,7 @@ import UIKit
 /// of standard JPEG originals for the shared engine. Session work runs on a private queue; published state changes
 /// on the main queue. No RAW, no manual exposure, no image enhancement, no upload. Starting is refused unless the
 /// build enables the camera (captureValidationEnabled) and permission is granted. Mirrors Android BurstCamera.kt.
-final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate {
+final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelegate, AVCaptureFileOutputRecordingDelegate {
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "MicroAstra.burstCamera")
     private let output = AVCapturePhotoOutput()
@@ -49,6 +49,29 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     @Published private(set) var zoom: Double = 1
     @Published private(set) var captured = 0
     @Published private(set) var capturing = 0
+
+    // B24 microscope video. Queue-only:
+    private var movieOutput: AVCaptureMovieFileOutput?
+    // Main-only:
+    private var videoJob: VideoJob?
+    private var stopRequested = false
+    /// When the recording in progress started, for the elapsed clock; nil when not recording.
+    @Published private(set) var recordingSince: Date?
+    @Published private(set) var recordingLimit = 0
+    /// Called on main when a recording ends, whether or not it produced a usable file.
+    var onVideo: ((VideoOutcome) -> Void)?
+
+    /// B24: what the recorder was asked for and how it ended; duration and size are read from the file afterwards.
+    struct VideoOutcome {
+        let file: URL
+        let width: Int
+        let height: Int
+        let bitsPerSecondBudget: Int64
+        let allowedSeconds: Int
+        let stop: VideoStop
+        let recorded: Bool
+    }
+    private struct VideoJob { let width: Int; let height: Int; let budget: Int64; let allowed: Int }
 
     override init() {
         super.init()
@@ -167,6 +190,7 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     }
 
     func stop() {
+        if videoJob != nil { queue.async { [weak self] in self?.movieOutput?.stopRecording() } }
         generation += 1
         timeout?.cancel(); timeout = nil
         collected = []; requested = 0; pendingID = nil; captured = 0; capturing = 0
@@ -307,6 +331,105 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
         }
     }
 
+    /// B24: records video into `url` (H.264 in a QuickTime file) on the open lens with continuous autofocus. No audio
+    /// input is ever added, so the file has no audio track and microphone permission is never needed. The recording
+    /// stops at the duration VideoPolicy allows for `freeBytes` (at most 60 s, keeping 500 MB free), on `stopVideo`,
+    /// or if the camera stops. AVFoundation chooses the encoder bit rate here, so the storage budget assumes the
+    /// highest rate VideoPlan allows.
+    /// Returns false, with `status` saying why, when the recording is refused before it starts; otherwise `onVideo`
+    /// always reports how it ended.
+    @discardableResult
+    func startVideo(to url: URL, freeBytes: Int64) -> Bool {
+        guard captureValidationEnabled, active, ready, requested == 0, videoJob == nil else { return false }
+        let budget = VideoPlan.maxBitsPerSecond
+        let allowed = VideoPolicy.allowedSeconds(bitsPerSecond: budget, freeBytes: freeBytes)
+        guard VideoPlan.canStart(allowedSeconds: allowed) else {
+            status = "Not enough free storage to record. MicroAstra keeps 500 MB free for your device."
+            return false
+        }
+        let token = generation
+        ready = false
+        stopRequested = false
+        status = "Starting video…"
+        let orientation = Self.interfaceOrientation()
+        queue.async { [weak self] in
+            guard let self else { return }
+            let movie = AVCaptureMovieFileOutput()
+            self.session.beginConfiguration()
+            self.session.sessionPreset = self.session.canSetSessionPreset(.hd1920x1080) ? .hd1920x1080 : .high
+            guard self.session.canAddOutput(movie), let device = self.input?.device else {
+                self.session.sessionPreset = .photo
+                self.session.commitConfiguration()
+                DispatchQueue.main.async {
+                    if self.generation == token { self.ready = self.active; self.status = "Video recording is not available on this camera." }
+                    self.onVideo?(VideoOutcome(file: url, width: 0, height: 0, bitsPerSecondBudget: budget, allowedSeconds: allowed, stop: .interrupted, recorded: false))
+                }
+                return
+            }
+            self.session.addOutput(movie)
+            self.session.commitConfiguration()
+            let dims = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
+            if let c = movie.connection(with: .video) {
+                if c.isVideoOrientationSupported { c.videoOrientation = orientation }
+                if movie.availableVideoCodecTypes.contains(.h264) { movie.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.h264], for: c) }
+            }
+            movie.maxRecordedDuration = CMTime(seconds: Double(allowed), preferredTimescale: 600)
+            movie.minFreeDiskSpaceLimit = VideoPolicy.reserveBytes
+            movie.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
+            self.movieOutput = movie
+            movie.startRecording(to: url, recordingDelegate: self)
+            let job = VideoJob(width: Int(dims.width), height: Int(dims.height), budget: budget, allowed: allowed)
+            DispatchQueue.main.async {
+                self.videoJob = job
+                self.recordingLimit = allowed
+                self.recordingSince = Date()
+                self.status = "Recording. Tap the shutter to stop."
+            }
+        }
+        return true
+    }
+
+    /// B24: stops the recording in progress, if any; the outcome arrives through `onVideo`.
+    func stopVideo() {
+        guard videoJob != nil else { return }
+        stopRequested = true
+        queue.async { [weak self] in self?.movieOutput?.stopRecording() }
+    }
+
+    func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
+        var recorded = error == nil
+        var reason: VideoStop?
+        if let error {
+            recorded = ((error as NSError).userInfo[AVErrorRecordingSuccessfullyFinishedKey] as? Bool) ?? false
+            switch (error as? AVError)?.code {
+            case .maximumDurationReached?: reason = .timeLimit
+            case .diskFull?, .maximumFileSizeReached?: reason = .storage
+            default: reason = .interrupted
+            }
+        }
+        queue.async { [weak self] in
+            guard let self else { return }
+            if let movie = self.movieOutput {
+                self.session.beginConfiguration()
+                self.session.removeOutput(movie)
+                self.session.sessionPreset = .photo
+                self.session.commitConfiguration()
+                self.movieOutput = nil
+            }
+            DispatchQueue.main.async {
+                let job = self.videoJob
+                let stop = reason ?? (self.stopRequested ? .user : .interrupted)
+                self.videoJob = nil
+                self.recordingSince = nil
+                self.stopRequested = false
+                self.ready = self.active
+                if self.active { self.status = "Live preview. Nothing is saved until you capture." }
+                self.onVideo?(VideoOutcome(file: outputFileURL, width: job?.width ?? 0, height: job?.height ?? 0, bitsPerSecondBudget: job?.budget ?? 0,
+                                           allowedSeconds: job?.allowed ?? 0, stop: stop, recorded: recorded && job != nil))
+            }
+        }
+    }
+
     static func interfaceOrientation() -> AVCaptureVideoOrientation {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         switch scene?.interfaceOrientation {
@@ -318,5 +441,34 @@ final class BurstCamera: NSObject, ObservableObject, AVCapturePhotoCaptureDelega
     }
 
     private enum CameraError: Error { case unavailable }
+}
+
+/// B24: reads a finished recording back (duration and size from the file itself), writes provenance and commits it.
+enum VideoSaving {
+    static func save(store: ObservationStore, pending: PendingVideo, outcome: BurstCamera.VideoOutcome, lens: String) async -> String {
+        guard outcome.recorded else {
+            store.discardVideo(pending)
+            return "The recording failed or was too short. Nothing was saved."
+        }
+        let duration = (try? await AVURLAsset(url: outcome.file).load(.duration)).map { CMTimeGetSeconds($0) } ?? 0
+        guard duration.isFinite, duration > 0 else {
+            store.discardVideo(pending)
+            return "The recording could not be read back. Nothing was saved."
+        }
+        let millis = Int64((duration * 1000).rounded())
+        let bytes = Int64((try? outcome.file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        let json = VideoSummary.provenance(instrument: pending.instrument, createdMillis: pending.createdMillis, platform: "ios", lens: lens,
+                                           fileName: outcome.file.lastPathComponent, durationMillis: millis, bytes: bytes, width: outcome.width,
+                                           height: outcome.height, bitsPerSecond: outcome.bitsPerSecondBudget, allowedSeconds: outcome.allowedSeconds,
+                                           stop: outcome.stop)
+        do {
+            _ = try store.commitVideo(pending, provenanceJSON: json)
+            return "Saved to Laboratory. " + VideoSummary.message(durationMillis: millis, bytes: bytes, width: outcome.width, height: outcome.height,
+                                                                  stop: outcome.stop, allowedSeconds: outcome.allowedSeconds)
+        } catch {
+            store.discardVideo(pending)
+            return "Storage failed. Nothing was saved."
+        }
+    }
 }
 #endif

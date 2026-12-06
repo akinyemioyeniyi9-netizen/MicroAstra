@@ -322,7 +322,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     val accent=if(item.instrument==Instrument.Microscope)colors.micro else colors.cosmic
     val interaction=remember{MutableInteractionSource()}
     val shape=RoundedCornerShape(14.dp)
-    val kind=if(item.result!=null)"stacked result" else if(item.originals.size>1)"${item.originals.size} originals" else "original"
+    val kind=if(item.video!=null)"video" else if(item.result!=null)"stacked result" else if(item.originals.size>1)"${item.originals.size} originals" else "original"
     Box(modifier.aspectRatio(1f).pressScale(interaction).clip(shape).background(Color.Black).border(1.dp,colors.hairline,shape)
         .clickable(interactionSource=interaction,indication=ripple(),role=Role.Button,onClick=onClick)
         .semantics(mergeDescendants=true){contentDescription="${item.instrument.name} $kind, ${InstrumentFormat.date(item.createdMillis)}"}){
@@ -331,6 +331,26 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
         Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Color.Black.copy(alpha=.6f)).padding(horizontal=8.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically){
             Text(if(item.instrument==Instrument.Microscope)"Micro" else "Tele",fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=Color.White,modifier=Modifier.weight(1f))
             if(item.result!=null)GlyphIcon(Glyph.LAYERS,Color.White,size=12.dp)
+            if(item.video!=null)Text("▶ Video",fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=Color.White)
+        }
+    }
+}
+/** B24: plays a saved recording in place (no audio track exists). Tap Play or Pause; nothing is changed or exported. */
+@Composable private fun VideoPlayback(file:File,modifier:Modifier){
+    val colors=LocalBrandColors.current
+    var playing by remember(file){mutableStateOf(false)}
+    var view by remember(file){mutableStateOf<android.widget.VideoView?>(null)}
+    DisposableEffect(file){onDispose{view?.stopPlayback()}}
+    Column(verticalArrangement=Arrangement.spacedBy(6.dp)){
+        Box(modifier.clip(RoundedCornerShape(24.dp)).background(Color.Black).semantics{contentDescription="Saved microscope video, no audio"},contentAlignment=Alignment.Center){
+            AndroidView(factory={ctx->android.widget.VideoView(ctx).apply{
+                setVideoPath(file.path)
+                setOnPreparedListener{p->p.isLooping=true;seekTo(1)}
+                view=this
+            }},modifier=Modifier.fillMaxSize())
+        }
+        OutlinedButton(onClick={val v=view?:return@OutlinedButton;if(playing)v.pause() else v.start();playing=!playing},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){
+            Text(if(playing)"Pause" else "Play",color=colors.text)
         }
     }
 }
@@ -348,7 +368,9 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
         StatusChip(item.instrument.name,if(item.instrument==Instrument.Microscope)ChipTone.MICRO else ChipTone.COSMIC)
     }
     val provenance=produceState<String?>(null,item.id){value=withContext(Dispatchers.IO){runCatching{item.provenance?.readText()}.getOrNull()}}.value
-    ObservationViewport(item.instrument,if(item.result!=null)"Stacked result · grey working copy" else "Local original · display only",synthetic=false,live=false,zoom=display.zoom,panX=display.x,panY=display.y,
+    val video=item.video
+    if(video!=null)VideoPlayback(video,Modifier.fillMaxWidth().height(340.dp))
+    else ObservationViewport(item.instrument,if(item.result!=null)"Stacked result · grey working copy" else "Local original · display only",synthetic=false,live=false,zoom=display.zoom,panX=display.x,panY=display.y,
         allowPan=item.instrument==Instrument.Telescope,description="Saved ${item.instrument.name.lowercase()} original, display preview",
         onTransform={z,x,y->val zoomed=display.zoomBy(z-display.zoom);display=zoomed.pan(x-zoomed.x,y-zoomed.y)},modifier=Modifier.height(340.dp)){
         if(bitmap!=null)Image(bitmap.asImageBitmap(),contentDescription=null,modifier=Modifier.fillMaxSize(),contentScale=ContentScale.Fit)
@@ -357,13 +379,13 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
     StatusChip(InstrumentFormat.date(item.createdMillis))
     GlassPanel(Modifier.fillMaxWidth(),corner=18.dp){
         Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
-            Text(if(item.result!=null)"Stacked on this device from ${item.originals.size} originals" else if(item.originals.size>1)"${item.originals.size} originals, not stacked" else "Single original",
+            Text(if(video!=null)"Video as recorded, no audio" else if(item.result!=null)"Stacked on this device from ${item.originals.size} originals" else if(item.originals.size>1)"${item.originals.size} originals, not stacked" else "Single original",
                 style=MaterialTheme.typography.titleSmall.copy(fontWeight=FontWeight.SemiBold),color=colors.text)
-            Text("Every original is kept unmodified next to the result. Deleting removes the result, its originals and its record together.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
+            Text(if(video!=null)"The recording is kept exactly as the camera encoded it. Deleting removes the video and its record together." else "Every original is kept unmodified next to the result. Deleting removes the result, its originals and its record together.",style=MaterialTheme.typography.bodySmall,color=colors.secondaryText)
             if(provenance!=null)Text(provenance,fontFamily=FontFamily.Monospace,fontSize=11.sp,color=colors.secondaryText,maxLines=12)
         }
     }
-    DetailCard("Scientific integrity",Glyph.LOCK,"Local original · provenance unverified"){ScientificIntegrityPanel(store,item)}
+    if(video==null)DetailCard("Scientific integrity",Glyph.LOCK,"Local original · provenance unverified"){ScientificIntegrityPanel(store,item)}
     if(bitmap!=null){
         GlassPanel(Modifier.fillMaxWidth(),corner=18.dp){
             Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -378,7 +400,7 @@ private fun depthOf(route:String)=if(route==HOME)0 else 1
             }
         }
     }
-    OutlinedButton(onClick={deleting=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text(if(item.provenance!=null)"Delete result, originals and record" else "Delete original and metadata")}
+    OutlinedButton(onClick={deleting=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),colors=ButtonDefaults.outlinedButtonColors(contentColor=MaterialTheme.colorScheme.error)){Text(if(video!=null)"Delete video and record" else if(item.provenance!=null)"Delete result, originals and record" else "Delete original and metadata")}
     if(deleting)AlertDialog(onDismissRequest={deleting=false},title={Text("Delete observation?")},text={Text("The original and associated metadata will be deleted from local storage.")},
         confirmButton={TextButton(onClick={deleting=false;scope.launch{val ok=withContext(Dispatchers.IO){runCatching{store.delete(item.id)}.getOrDefault(false)};if(ok)onDeleted() else onError("Deletion failed.")}}){Text("Delete")}},
         dismissButton={TextButton(onClick={deleting=false}){Text("Cancel")}})

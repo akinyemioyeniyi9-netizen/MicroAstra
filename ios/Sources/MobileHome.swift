@@ -1,6 +1,7 @@
 #if os(iOS)
 import SwiftUI
 import AVFoundation
+import AVKit
 import UIKit
 import ImageIO
 import Combine
@@ -401,7 +402,7 @@ private struct LabTile: View {
     let item: Observation
     let thumb: UIImage?
     static func kind(_ item: Observation) -> String {
-        item.result != nil ? "stacked result" : item.originals.count > 1 ? "\(item.originals.count) originals" : "original"
+        item.video != nil ? "video" : item.result != nil ? "stacked result" : item.originals.count > 1 ? "\(item.originals.count) originals" : "original"
     }
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -412,6 +413,7 @@ private struct LabTile: View {
                 Text(item.instrument == .microscope ? "Micro" : "Tele").font(.caption2.weight(.semibold)).foregroundColor(.white)
                 Spacer(minLength: 0)
                 if item.result != nil { Image(systemName: "square.stack.3d.up").font(.caption2.weight(.bold)).foregroundColor(.white) }
+                if item.video != nil { Image(systemName: "play.fill").font(.caption2.weight(.bold)).foregroundColor(.white).accessibilityLabel("Video") }
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
             .background(Color.black.opacity(0.6))
@@ -420,6 +422,19 @@ private struct LabTile: View {
         .aspectRatio(1, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+    }
+}
+
+/// B24: plays a saved recording in place (it has no audio track). Nothing is changed or exported.
+private struct VideoPlayback: View {
+    let url: URL
+    @State private var player: AVPlayer?
+    var body: some View {
+        VideoPlayer(player: player)
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .accessibilityLabel("Saved microscope video, no audio")
+            .onAppear { if player == nil { player = AVPlayer(url: url) } }
+            .onDisappear { player?.pause() }
     }
 }
 
@@ -437,18 +452,25 @@ private struct LabDetail: View {
     @State private var zoom = 1.0
     @State private var pan = CGSize.zero
     @State private var provenance: String?
+    private var deleteTitle: String {
+        item.video != nil ? "Delete video and record" : item.provenance != nil ? "Delete result, originals and record" : "Delete original and metadata"
+    }
     var body: some View {
         let colors = BrandColors.resolve(scheme)
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    ObservationViewport(instrument: item.instrument, sourceBadge: item.result != nil ? "Stacked result · grey working copy" : "Local original · display only", synthetic: false, live: false,
-                                        zoom: $zoom, pan: $pan, allowPan: item.instrument == .telescope,
-                                        accessibilityText: "Saved \(item.instrument.rawValue.lowercased()) original, display preview") {
-                        if let image { Image(uiImage: image).resizable().scaledToFit() }
-                        else if loaded { Text("Image could not be displayed.").font(.footnote).foregroundColor(.white.opacity(0.8)) }
+                    if let video = item.video {
+                        VideoPlayback(url: video).frame(height: 340)
+                    } else {
+                        ObservationViewport(instrument: item.instrument, sourceBadge: item.result != nil ? "Stacked result · grey working copy" : "Local original · display only", synthetic: false, live: false,
+                                            zoom: $zoom, pan: $pan, allowPan: item.instrument == .telescope,
+                                            accessibilityText: "Saved \(item.instrument.rawValue.lowercased()) original, display preview") {
+                            if let image { Image(uiImage: image).resizable().scaledToFit() }
+                            else if loaded { Text("Image could not be displayed.").font(.footnote).foregroundColor(.white.opacity(0.8)) }
+                        }
+                        .frame(height: 340)
                     }
-                    .frame(height: 340)
                     HStack(spacing: 6) {
                         StatusChip(text: item.instrument.rawValue, tone: item.instrument == .microscope ? .micro : .cosmic)
                         StatusChip(text: InstrumentFormat.date(item.createdMillis))
@@ -456,7 +478,7 @@ private struct LabDetail: View {
                     if item.provenance != nil {
                         GlassPanel(corner: 18) {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text(item.result != nil ? "Stacked result · \(item.originals.count) originals kept" : "\(item.originals.count) original\(item.originals.count == 1 ? "" : "s") kept · not stacked")
+                                Text(item.video != nil ? "Video as recorded · no audio" : item.result != nil ? "Stacked result · \(item.originals.count) originals kept" : "\(item.originals.count) original\(item.originals.count == 1 ? "" : "s") kept · not stacked")
                                     .font(.subheadline.weight(.semibold)).foregroundColor(colors.text)
                                 Text("Provenance record saved with the files (provenance.json).").font(.caption).foregroundColor(colors.secondaryText)
                                 if let provenance {
@@ -467,8 +489,10 @@ private struct LabDetail: View {
                             .padding(14)
                         }
                     }
-                    DetailCard(title: "Scientific integrity", systemImage: "checkmark.seal", summary: "Local original · provenance unverified") {
-                        ScientificIntegrityPanel(store: store, source: item)
+                    if item.video == nil {
+                        DetailCard(title: "Scientific integrity", systemImage: "checkmark.seal", summary: "Local original · provenance unverified") {
+                            ScientificIntegrityPanel(store: store, source: item)
+                        }
                     }
                     if image != nil {
                         GlassPanel(corner: 18) {
@@ -494,7 +518,7 @@ private struct LabDetail: View {
                     }
                     if !failure.isEmpty { Text(failure).font(.footnote).foregroundColor(colors.secondaryText) }
                     Button(role: .destructive) { deleting = true } label: {
-                        Label(item.provenance != nil ? "Delete result, originals and record" : "Delete original and metadata", systemImage: "trash")
+                        Label(deleteTitle, systemImage: "trash")
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
@@ -502,15 +526,15 @@ private struct LabDetail: View {
                 .padding(16)
             }
             .brandScreenBackground()
-            .navigationTitle(item.result != nil ? "Result" : "Original")
+            .navigationTitle(item.video != nil ? "Video" : item.result != nil ? "Result" : "Original")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .confirmationDialog("Delete observation?", isPresented: $deleting, titleVisibility: .visible) {
-                Button(item.provenance != nil ? "Delete result, originals and record" : "Delete original and metadata", role: .destructive) {
+                Button(deleteTitle, role: .destructive) {
                     do { try store.delete(id: item.id); dismiss() } catch { failure = "Deletion failed." }
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text(item.provenance != nil ? "The result, every original frame and the provenance record will be deleted from this device."
+            } message: { Text(item.video != nil ? "The video and its provenance record will be deleted from this device." : item.provenance != nil ? "The result, every original frame and the provenance record will be deleted from this device."
                                                      : "The original and associated metadata will be deleted from local storage.") }
         }
         .task(id: item.id) {

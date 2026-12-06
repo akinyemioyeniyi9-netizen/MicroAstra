@@ -315,7 +315,8 @@
   "Microscope": [
    "single",
    "stack",
-   "focus"
+   "focus",
+   "video"
   ],
   "Telescope": [
    "single",

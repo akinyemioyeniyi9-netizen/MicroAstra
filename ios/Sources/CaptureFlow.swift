@@ -47,6 +47,8 @@ struct InstrumentFlow: View {
     @State private var saved: Observation?
     @State private var saveError = ""
     @State private var tool = AnalysisTool.measure
+    @State private var pendingVideo: PendingVideo?
+    @State private var videoNote = ""
     private let calibrations = CalibrationStore(file: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("MicroAstraCalibrations", isDirectory: true).appendingPathComponent("calibrations.json"))
 
@@ -96,6 +98,30 @@ struct InstrumentFlow: View {
         }
     }
 
+    /// B24: starts or stops a microscope recording. The recording goes into a pending set that is committed (with
+    /// provenance) or removed when it ends.
+    private func toggleVideo() {
+        if camera.recordingSince != nil { camera.stopVideo(); return }
+        guard pendingVideo == nil else { return }
+        guard let pending = try? store.beginVideo(instrument: instrument, now: Int64(Date().timeIntervalSince1970 * 1000)) else {
+            videoNote = "Local storage unavailable. Nothing was recorded."
+            return
+        }
+        videoNote = ""
+        if camera.startVideo(to: pending.file, freeBytes: store.freeBytes() ?? 0) { pendingVideo = pending } else {
+            store.discardVideo(pending)
+            videoNote = camera.status
+        }
+    }
+
+    private func handleVideo(_ outcome: BurstCamera.VideoOutcome) {
+        guard let pending = pendingVideo else { return }
+        pendingVideo = nil
+        let store = store, lens = camera.lens ?? "Rear lens"
+        videoNote = "Saving video…"
+        Task { @MainActor in videoNote = await VideoSaving.save(store: store, pending: pending, outcome: outcome, lens: lens) }
+    }
+
     private func save() {
         guard let o = outcome else { return }
         let store = store
@@ -120,7 +146,8 @@ struct InstrumentFlow: View {
                 }
             case .camera:
                 CameraScreen(instrument: instrument, accent: accent, camera: camera, mode: $mode, sunConfirmed: sunConfirmed, placeholder: FlowPreview.cameraLayout,
-                             openLaboratory: { camera.stop(); openLaboratory() })
+                             videoBusy: pendingVideo != nil, videoNote: videoNote,
+                             openLaboratory: { camera.stop(); openLaboratory() }, toggleVideo: toggleVideo)
             case .result:
                 ResultScreen(instrument: instrument, accent: accent, outcome: outcome, processing: processing, saved: saved, saveError: saveError,
                              synthetic: synthetic,
@@ -170,6 +197,7 @@ struct InstrumentFlow: View {
         }
         .onAppear {
             camera.onBurst = { frames, lens, geometry in handle(frames, lens, geometry) }
+            camera.onVideo = { outcome in handleVideo(outcome) }
             if synthetic && outcome == nil {
                 let instrument = instrument
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -403,14 +431,18 @@ private struct CameraScreen: View {
     @Binding var mode: CaptureMode
     let sunConfirmed: Bool
     let placeholder: Bool
+    var videoBusy = false
+    var videoNote = ""
     var openLaboratory: () -> Void
+    var toggleVideo: () -> Void = {}
     @State private var details = false
     @Environment(\.scenePhase) private var scene
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let colors = BrandColors.resolve(scheme)
-        let capturing = camera.capturing > 0
+        let recording = camera.recordingSince != nil
+        let capturing = camera.capturing > 0 || recording || videoBusy
         // Camera layout: no scrolling. Safety line, live preview (all remaining height), mode and zoom, then the
         // shutter bar, all on screen together (CaptureLayout contract).
         VStack(spacing: CaptureLayout.spacing) {
@@ -420,15 +452,23 @@ private struct CameraScreen: View {
                 if placeholder { CameraLayoutPlaceholder() } else { CameraPreview(session: camera.session) }
                 VStack {
                     HStack {
-                        PreviewLabel(text: mode == .single ? "SINGLE PHOTO" : mode == .focus ? "FOCUS SWEEP · \(mode.frames) FRAMES" : mode == .stars ? "STARS · \(mode.frames) FRAMES" : "STACK · \(mode.frames) FRAMES")
+                        if mode == .video {
+                            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                                PreviewLabel(text: camera.recordingSince.map { since in
+                                    "● REC \(VideoSummary.clock(Int64(context.date.timeIntervalSince(since) * 1000))) / \(VideoSummary.clock(Int64(camera.recordingLimit) * 1000)) · NO AUDIO"
+                                } ?? "VIDEO · UP TO \(VideoPolicy.maxSeconds) S · NO AUDIO")
+                            }
+                        } else {
+                            PreviewLabel(text: mode == .single ? "SINGLE PHOTO" : mode == .focus ? "FOCUS SWEEP · \(mode.frames) FRAMES" : mode == .stars ? "STARS · \(mode.frames) FRAMES" : "STACK · \(mode.frames) FRAMES")
+                        }
                         Spacer()
                         PreviewLabel(text: String(format: "%.1f×", locale: Locale(identifier: "en_US_POSIX"), camera.zoom))
                     }
                     Spacer()
-                    if capturing { PreviewLabel(text: "Frame \(min(camera.captured + 1, camera.capturing)) of \(camera.capturing)") }
+                    if camera.capturing > 0 { PreviewLabel(text: "Frame \(min(camera.captured + 1, camera.capturing)) of \(camera.capturing)") }
                     Spacer()
                     HStack {
-                        PreviewLabel(text: capturing ? "Capturing · hold steady" : (camera.ready || placeholder) ? "Live · not saved until you capture" : camera.status)
+                        PreviewLabel(text: recording ? "Recording · tap the shutter to stop" : capturing ? "Capturing · hold steady" : (camera.ready || placeholder) ? "Live · not saved until you capture" : camera.status)
                             .accessibilityAddTraits(.updatesFrequently)
                         Spacer()
                     }
@@ -464,14 +504,23 @@ private struct CameraScreen: View {
             HStack {
                 RoundIconButton(systemImage: "square.grid.2x2", label: "Open Laboratory", action: openLaboratory)
                     .disabled(capturing).frame(maxWidth: .infinity)
-                ShutterButton(accent: accent, enabled: !placeholder && camera.ready && !capturing && scene == .active) {
-                    if mode == .focus { camera.captureFocusSweep(mode.frames) } else { camera.capture(mode.frames) }
+                if mode == .video {
+                    ShutterButton(accent: accent, enabled: !placeholder && scene == .active && (recording || (camera.ready && !capturing)),
+                                  label: recording ? "Stop recording" : "Record video", recording: recording, action: toggleVideo)
+                } else {
+                    ShutterButton(accent: accent, enabled: !placeholder && camera.ready && !capturing && scene == .active) {
+                        if mode == .focus { camera.captureFocusSweep(mode.frames) } else { camera.capture(mode.frames) }
+                    }
                 }
                 RoundIconButton(systemImage: "info.circle", label: details ? "Hide camera details" : "Show camera details") { details.toggle() }
                     .frame(maxWidth: .infinity)
             }
             .frame(height: CaptureLayout.bar)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            if !videoNote.isEmpty {
+                Text(videoNote).font(.footnote).foregroundColor(colors.secondaryText).frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)

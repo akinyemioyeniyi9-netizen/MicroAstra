@@ -1,0 +1,246 @@
+{
+ "purpose": "B24 microscope video (Gate R6-04): encoder bit rate, size choice, stop wording and provenance. Android (VideoLogic.kt) and iOS (VideoLogic.swift) must both pass. Pure logic; the recording itself is the platform encoder's output.",
+ "bits_per_second": [
+  {
+   "width": 1920,
+   "height": 1080,
+   "frame_rate": 30,
+   "expected": 6220800
+  },
+  {
+   "width": 1280,
+   "height": 720,
+   "frame_rate": 30,
+   "expected": 2764800
+  },
+  {
+   "width": 640,
+   "height": 480,
+   "frame_rate": 30,
+   "expected": 2000000
+  },
+  {
+   "width": 3840,
+   "height": 2160,
+   "frame_rate": 60,
+   "expected": 20000000
+  },
+  {
+   "width": 0,
+   "height": 1080,
+   "frame_rate": 30,
+   "expected": 0
+  }
+ ],
+ "choose": [
+  {
+   "sizes": [
+    [
+     3840,
+     2160
+    ],
+    [
+     1920,
+     1080
+    ],
+    [
+     1280,
+     720
+    ],
+    [
+     640,
+     480
+    ]
+   ],
+   "expected": [
+    1920,
+    1080
+   ]
+  },
+  {
+   "sizes": [
+    [
+     1440,
+     1080
+    ],
+    [
+     1920,
+     1080
+    ],
+    [
+     1920,
+     1440
+    ]
+   ],
+   "expected": [
+    1920,
+    1080
+   ]
+  },
+  {
+   "sizes": [
+    [
+     1080,
+     1920
+    ],
+    [
+     720,
+     1280
+    ]
+   ],
+   "expected": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "sizes": [
+    [
+     1920,
+     1080
+    ],
+    [
+     1080,
+     1920
+    ]
+   ],
+   "expected": [
+    1920,
+    1080
+   ]
+  },
+  {
+   "sizes": [
+    [
+     4000,
+     3000
+    ]
+   ],
+   "expected": null
+  }
+ ],
+ "can_start": [
+  {
+   "allowed_seconds": 60,
+   "expected": true
+  },
+  {
+   "allowed_seconds": 5,
+   "expected": true
+  },
+  {
+   "allowed_seconds": 4,
+   "expected": false
+  },
+  {
+   "allowed_seconds": 0,
+   "expected": false
+  }
+ ],
+ "clock": [
+  {
+   "millis": 0,
+   "expected": "0:00"
+  },
+  {
+   "millis": 7999,
+   "expected": "0:07"
+  },
+  {
+   "millis": 60000,
+   "expected": "1:00"
+  },
+  {
+   "millis": -5,
+   "expected": "0:00"
+  }
+ ],
+ "megabytes": [
+  {
+   "bytes": 42123456,
+   "expected": "42.1 MB"
+  },
+  {
+   "bytes": 0,
+   "expected": "0.0 MB"
+  },
+  {
+   "bytes": 49999,
+   "expected": "0.0 MB"
+  },
+  {
+   "bytes": 50001,
+   "expected": "0.1 MB"
+  }
+ ],
+ "message": [
+  {
+   "duration_ms": 42500,
+   "bytes": 33000000,
+   "width": 1920,
+   "height": 1080,
+   "stop": "user",
+   "allowed_seconds": 60,
+   "expected": "Recorded 0:42 of video, 1920 × 1080 px, 33.0 MB, no audio. Stopped by you."
+  },
+  {
+   "duration_ms": 60000,
+   "bytes": 46656000,
+   "width": 1920,
+   "height": 1080,
+   "stop": "time_limit",
+   "allowed_seconds": 60,
+   "expected": "Recorded 1:00 of video, 1920 × 1080 px, 46.7 MB, no audio. Stopped at the 60 s limit."
+  },
+  {
+   "duration_ms": 11000,
+   "bytes": 8553600,
+   "width": 1920,
+   "height": 1080,
+   "stop": "storage",
+   "allowed_seconds": 11,
+   "expected": "Recorded 0:11 of video, 1920 × 1080 px, 8.6 MB, no audio. Stopped to keep 500 MB free on this device."
+  },
+  {
+   "duration_ms": 3200,
+   "bytes": 1200000,
+   "width": 1280,
+   "height": 720,
+   "stop": "interrupted",
+   "allowed_seconds": 60,
+   "expected": "Recorded 0:03 of video, 1280 × 720 px, 1.2 MB, no audio. Recording was interrupted; the part recorded before that is kept."
+  }
+ ],
+ "provenance": [
+  {
+   "instrument": "Microscope",
+   "created_ms": 1733500000000,
+   "platform": "android",
+   "lens": "Rear camera 0, 4.38 mm",
+   "duration_ms": 42500,
+   "bytes": 33000000,
+   "width": 1920,
+   "height": 1080,
+   "bits_per_second": 6220800,
+   "allowed_seconds": 60,
+   "stop": "user",
+   "expected": "{\"format\":\"microastra.video.v1\",\"instrument\":\"Microscope\",\"created_ms\":1733500000000,\"platform\":\"android\",\"capture_mode\":\"video\",\"lens\":\"Rear camera 0, 4.38 mm\",\"file\":\"video.mp4\",\"duration_ms\":42500,\"bytes\":33000000,\"width\":1920,\"height\":1080,\"frame_rate_target\":30,\"bits_per_second_budget\":6220800,\"audio\":false,\"max_seconds\":60,\"allowed_seconds\":60,\"stopped_by\":\"user\",\"processing\":\"none\",\"limitations\":\"Video as recorded by this device's encoder (H.264, lossy compression), with no audio track. No frame is analysed, enhanced, stacked or measured, and zoom above 1x is a digital crop. Not a measurement or a diagnosis.\"}",
+   "file": "video.mp4"
+  },
+  {
+   "instrument": "Microscope",
+   "created_ms": 5,
+   "platform": "ios",
+   "lens": "Back \"Wide\" camera",
+   "duration_ms": 60000,
+   "bytes": 46656000,
+   "width": 1920,
+   "height": 1080,
+   "bits_per_second": 6220800,
+   "allowed_seconds": 60,
+   "stop": "time_limit",
+   "expected": "{\"format\":\"microastra.video.v1\",\"instrument\":\"Microscope\",\"created_ms\":5,\"platform\":\"ios\",\"capture_mode\":\"video\",\"lens\":\"Back \\\"Wide\\\" camera\",\"file\":\"video.mov\",\"duration_ms\":60000,\"bytes\":46656000,\"width\":1920,\"height\":1080,\"frame_rate_target\":30,\"bits_per_second_budget\":6220800,\"audio\":false,\"max_seconds\":60,\"allowed_seconds\":60,\"stopped_by\":\"time_limit\",\"processing\":\"none\",\"limitations\":\"Video as recorded by this device's encoder (H.264, lossy compression), with no audio track. No frame is analysed, enhanced, stacked or measured, and zoom above 1x is a digital crop. Not a measurement or a diagnosis.\"}",
+   "file": "video.mov"
+  }
+ ]
+}

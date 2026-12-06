@@ -76,7 +76,7 @@ import kotlin.math.sin
 // Mirrors ios/Sources/InstrumentUI.swift.
 
 /** Downsampled preview of a stored original (never the original itself); null if it cannot be decoded. */
-fun observationThumbnail(item: Observation, maxPixel: Int): Bitmap? = runCatching {
+fun observationThumbnail(item: Observation, maxPixel: Int): Bitmap? = if (item.video != null) videoThumbnail(item.video, maxPixel) else runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(item.file.path, bounds)
     require(bounds.outWidth > 0 && bounds.outHeight > 0)
@@ -96,6 +96,21 @@ fun observationThumbnail(item: Observation, maxPixel: Int): Bitmap? = runCatchin
     if (degrees == 0f) decoded
     else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, android.graphics.Matrix().apply { postRotate(degrees) }, true)
 }.getOrNull()
+
+/** B24: first frame of a saved recording, downsampled for display (the recording is never changed). */
+private fun videoThumbnail(file: java.io.File, maxPixel: Int): Bitmap? {
+    val retriever = android.media.MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(file.path)
+        val frame = retriever.getFrameAtTime(0) ?: return null
+        val scale = minOf(1f, maxPixel.toFloat() / maxOf(frame.width, frame.height))
+        if (scale >= 1f) frame else Bitmap.createScaledBitmap(frame, maxOf(1, (frame.width * scale).toInt()), maxOf(1, (frame.height * scale).toInt()), true)
+    } catch (e: Exception) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
 
 // MARK: Glyphs (drawn, so no icon dependency)
 
@@ -422,15 +437,15 @@ fun RoundIconButton(glyph: Glyph, label: String, enabled: Boolean = true, onClic
 
 /** Capture shutter: 72 dp ring with a filled centre, always the same size and place under the live preview. */
 @Composable
-fun ShutterButton(accent: Color, enabled: Boolean, onClick: () -> Unit) {
+fun ShutterButton(accent: Color, enabled: Boolean, label: String = "Capture original", recording: Boolean = false, onClick: () -> Unit) {
     val colors = LocalBrandColors.current
     val ring = if (enabled) accent else colors.hairline
-    val core = if (enabled) accent else colors.secondaryText.copy(alpha = .35f)
+    val core = if (recording) Color(0xFFE5484D) else if (enabled) accent else colors.secondaryText.copy(alpha = .35f)
     Box(
         Modifier.size(CaptureLayout.SHUTTER.dp).clip(CircleShape).border(4.dp, ring, CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClickLabel = "Save a standard photo to Laboratory", onClick = onClick)
-            .semantics { contentDescription = "Capture original" }
-            .padding(9.dp).clip(CircleShape).background(core),
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = if (label == "Capture original") "Save a standard photo to Laboratory" else label, onClick = onClick)
+            .semantics { contentDescription = label }
+            .padding(if (recording) 20.dp else 9.dp).clip(if (recording) RoundedCornerShape(6.dp) else CircleShape).background(core),
     )
 }
 

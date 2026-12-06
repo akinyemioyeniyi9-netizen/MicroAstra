@@ -12,7 +12,9 @@ public struct Observation: Identifiable, Equatable {
     public var originals: [URL]
     public var result: URL?
     public var provenance: URL?
-    public init(id: UUID, instrument: Instrument, createdMillis: Int64, url: URL, originals: [URL]? = nil, result: URL? = nil, provenance: URL? = nil) {
+    /// B24: the recording of a video set ("<name>.video/video.mov", or video.mp4); then `url` is the same file.
+    public var video: URL?
+    public init(id: UUID, instrument: Instrument, createdMillis: Int64, url: URL, originals: [URL]? = nil, result: URL? = nil, provenance: URL? = nil, video: URL? = nil) {
         self.id = id
         self.instrument = instrument
         self.createdMillis = createdMillis
@@ -20,7 +22,17 @@ public struct Observation: Identifiable, Equatable {
         self.originals = originals ?? [url]
         self.result = result
         self.provenance = provenance
+        self.video = video
     }
+}
+
+/// B24: a recording in progress, written into "<name>.video.pending/video.mov" (QuickTime, as AVCaptureMovieFileOutput writes) until `ObservationStore.commitVideo`.
+public struct PendingVideo {
+    public let directory: URL
+    public let instrument: Instrument
+    public let createdMillis: Int64
+    public let id: UUID
+    public var file: URL { directory.appendingPathComponent("video.mov") }
 }
 public enum ObservationError: Error { case invalidJPEG, invalidDate, missing, invalidResult }
 // Identity (instrument, time, id) is encoded in the name: a single original "<name>.jpg" or a result-set directory
@@ -33,7 +45,7 @@ public final class ObservationStore {
         self.root = root
         // Recover only our uncommitted result sets; never delete committed observations.
         let pending = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        for url in pending where url.lastPathComponent.hasSuffix(".result.pending") { try? FileManager.default.removeItem(at: url) }
+        for url in pending where url.lastPathComponent.hasSuffix(".result.pending") || url.lastPathComponent.hasSuffix(".video.pending") { try? FileManager.default.removeItem(at: url) }
     }
     private static func isJPEG(_ d: Data) -> Bool { d.count >= 4 && d.prefix(2) == Data([255, 216]) && d.suffix(2) == Data([255, 217]) }
     private static func isPNG(_ d: Data) -> Bool { d.prefix(8) == Data([137, 80, 78, 71, 13, 10, 26, 10]) }
@@ -75,6 +87,51 @@ public final class ObservationStore {
         return saved
     }
 
+    /// B24: free bytes for important data on the volume that holds observations; nil when not reported.
+    public func freeBytes() -> Int64? {
+        let probe = FileManager.default.fileExists(atPath: root.path) ? root : root.deletingLastPathComponent()
+        #if os(iOS)
+        return (try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+        #else
+        return (try? probe.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(Int64.init)
+        #endif
+    }
+
+    /// B24: starts a video set; the recorder writes `PendingVideo.file`. Uncommitted sets are removed on next start.
+    public func beginVideo(instrument: Instrument, now: Int64) throws -> PendingVideo {
+        guard now >= 0 else { throw ObservationError.invalidDate }
+        try prepareRoot()
+        let id = UUID()
+        let dir = root.appendingPathComponent("\(instrument.rawValue)_\(now)_\(id.uuidString).video.pending", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
+        return PendingVideo(directory: dir, instrument: instrument, createdMillis: now, id: id)
+    }
+
+    /// B24: commits a finished recording (must be an MP4/QuickTime file: "ftyp" box first) with its provenance by one move.
+    public func commitVideo(_ pending: PendingVideo, provenanceJSON: String) throws -> Observation {
+        guard provenanceJSON.hasPrefix("{"), provenanceJSON.hasSuffix("}") else { throw ObservationError.invalidResult }
+        let handle = try FileHandle(forReadingFrom: pending.file)
+        let header = try handle.read(upToCount: 8) ?? Data()
+        try? handle.close()
+        guard header.count == 8, header.subdata(in: 4..<8) == Data("ftyp".utf8) else { throw ObservationError.invalidResult }
+        try write(Data(provenanceJSON.utf8), to: pending.directory.appendingPathComponent("provenance.json"))
+        let target = root.appendingPathComponent(String(pending.directory.lastPathComponent.dropLast(".pending".count)), isDirectory: true)
+        try FileManager.default.moveItem(at: pending.directory, to: target)
+        guard let saved = videoSet(target, id: pending.id, instrument: pending.instrument, created: pending.createdMillis) else { throw ObservationError.missing }
+        return saved
+    }
+
+    public func discardVideo(_ pending: PendingVideo) { try? FileManager.default.removeItem(at: pending.directory) }
+
+    private func videoSet(_ dir: URL, id: UUID, instrument: Instrument, created: Int64) -> Observation? {
+        guard let video = ["video.mov", "video.mp4"].map({ dir.appendingPathComponent($0) })
+            .first(where: { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }) else { return nil }
+        let resolved = video.standardizedFileURL.resolvingSymlinksInPath()
+        let provenanceURL = dir.appendingPathComponent("provenance.json")
+        let provenance = FileManager.default.fileExists(atPath: provenanceURL.path) ? provenanceURL.standardizedFileURL.resolvingSymlinksInPath() : nil
+        return Observation(id: id, instrument: instrument, createdMillis: created, url: resolved, originals: [resolved], provenance: provenance, video: resolved)
+    }
+
     private func resultSet(_ dir: URL, id: UUID, instrument: Instrument, created: Int64) -> Observation? {
         guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isRegularFileKey]) else { return nil }
         let frames = files.compactMap { url -> (Int, URL)? in
@@ -105,11 +162,14 @@ public final class ObservationStore {
         guard FileManager.default.fileExists(atPath: root.path) else { return [] }
         return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isRegularFileKey,.isDirectoryKey,.isSymbolicLinkKey]).compactMap { url in
             let v = try url.resourceValues(forKeys: [.isRegularFileKey,.isDirectoryKey,.isSymbolicLinkKey])
-            guard v.isSymbolicLink != true, url.pathExtension == "jpg" || url.pathExtension == "result" else { return nil }
+            guard v.isSymbolicLink != true, ["jpg", "result", "video"].contains(url.pathExtension) else { return nil }
             let parts = url.deletingPathExtension().lastPathComponent.split(separator: "_")
             guard parts.count == 3, let instrument = Instrument(rawValue: String(parts[0])), let time = Int64(parts[1]), time >= 0, let id = UUID(uuidString: String(parts[2])) else { return nil }
             if url.pathExtension == "result" {
                 return v.isDirectory == true ? resultSet(url, id: id, instrument: instrument, created: time) : nil
+            }
+            if url.pathExtension == "video" {
+                return v.isDirectory == true ? videoSet(url, id: id, instrument: instrument, created: time) : nil
             }
             guard v.isRegularFile == true else { return nil }
             return Observation(id: id,instrument: instrument,createdMillis: time,url: url.standardizedFileURL.resolvingSymlinksInPath())
@@ -136,6 +196,6 @@ public final class ObservationStore {
     public func delete(id: UUID) throws {
         guard let item = try list().first(where: { $0.id == id }) else { throw ObservationError.missing }
         let parent = item.url.deletingLastPathComponent()
-        try FileManager.default.removeItem(at: parent.pathExtension == "result" ? parent : item.url)
+        try FileManager.default.removeItem(at: ["result", "video"].contains(parent.pathExtension) ? parent : item.url)
     }
 }
