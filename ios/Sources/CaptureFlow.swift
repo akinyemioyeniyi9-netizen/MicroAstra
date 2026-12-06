@@ -170,7 +170,7 @@ struct InstrumentFlow: View {
             }
         }
         .brandScreenBackground()
-        .navigationTitle(stage == .sky ? "Sky now" : stage == .analyse ? tool.title : stage == .result ? (outcome?.mode == .single ? "Photo" : outcome?.mode == .focus ? "Focus stack" : outcome?.mode == .stars ? "Star stack" : "Stacked result") : instrument.rawValue)
+        .navigationTitle(stage == .sky ? "Sky now" : stage == .analyse ? tool.title : stage == .result ? (outcome?.mode == .single ? "Photo" : outcome?.mode == .focus ? "Focus stack" : outcome?.mode == .stars ? "Star stack" : outcome?.mode == .lucky ? "Lucky stack" : "Stacked result") : instrument.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(stage != .mode)
         .toolbar {
@@ -472,7 +472,7 @@ private struct CameraScreen: View {
                                 } ?? "VIDEO · UP TO \(VideoPolicy.maxSeconds) S · NO AUDIO")
                             }
                         } else {
-                            PreviewLabel(text: mode == .single ? "SINGLE PHOTO" : mode == .focus ? "FOCUS SWEEP · \(mode.frames) FRAMES" : mode == .stars ? "STARS · \(mode.frames) FRAMES" : "STACK · \(mode.frames) FRAMES")
+                            PreviewLabel(text: mode == .single ? "SINGLE PHOTO" : mode == .focus ? "FOCUS SWEEP · \(mode.frames) FRAMES" : mode == .stars ? "STARS · \(mode.frames) FRAMES" : mode == .lucky ? "PLANET · \(mode.frames) FRAMES" : "STACK · \(mode.frames) FRAMES")
                         }
                         Spacer()
                         PreviewLabel(text: String(format: "%.1f×", locale: Locale(identifier: "en_US_POSIX"), camera.zoom))
@@ -619,7 +619,7 @@ private struct ResultScreen: View {
                                 Text(outcome?.message ?? (saveError.isEmpty ? "No result." : saveError)).font(.subheadline).foregroundColor(colors.text)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            Text(outcome?.mode == .focus ? "Shared C++ engine · translation registration · per-pixel sharpest frame" : outcome?.mode == .stars ? "Shared C++ engine · star matching (turn and shift) · aligned mean stack" : "Shared C++ engine · translation registration · aligned mean stack").font(.caption).foregroundColor(colors.secondaryText)
+                            Text(outcome?.mode == .focus ? "Shared C++ engine · translation registration · per-pixel sharpest frame" : outcome?.mode == .stars ? "Shared C++ engine · star matching (turn and shift) · aligned mean stack" : outcome?.mode == .lucky ? "Shared C++ engine · sharpest frames chosen · translation alignment · mean stack" : "Shared C++ engine · translation registration · aligned mean stack").font(.caption).foregroundColor(colors.secondaryText)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
@@ -630,7 +630,7 @@ private struct ResultScreen: View {
                         VStack(spacing: 0) {
                             InfoRow(systemImage: nil, accent: accent, title: "Frames requested", detail: nil, value: String((outcome?.mode ?? .stack).frames))
                             Hairline()
-                            InfoRow(systemImage: nil, accent: accent, title: "Frames aligned", detail: nil, value: outcome.map { o in String(o.stars.flatMap { $0.status == EngineBridge.ok ? $0.alignedCount : nil } ?? o.shifts?.count ?? 0) } ?? "—")
+                            InfoRow(systemImage: nil, accent: accent, title: "Frames aligned", detail: nil, value: outcome.map { o in String(o.stars.flatMap { $0.status == EngineBridge.ok ? $0.alignedCount : nil } ?? o.lucky.flatMap { $0.status == EngineBridge.ok ? $0.stackedCount : nil } ?? o.shifts?.count ?? 0) } ?? "—")
                             Hairline()
                             InfoRow(systemImage: nil, accent: accent, title: "Largest shift", detail: nil,
                                     value: outcome?.shifts.map { StackSummary.formatShift(StackSummary.largestShift($0)) } ?? "—")

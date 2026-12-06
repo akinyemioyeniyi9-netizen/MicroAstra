@@ -16,7 +16,7 @@ int main(void) {
     ma_context *ctx = NULL;
     CHECK(ma_abi_version() == 1);
     uint64_t flags = 0;
-    CHECK(ma_query_capabilities(1, &flags) == MA_OK && flags == 2047);
+    CHECK(ma_query_capabilities(1, &flags) == MA_OK && flags == 4095);
     CHECK(ma_query_capabilities(2, &flags) == MA_UNSUPPORTED && flags == 0);
     CHECK(ma_query_capabilities(1, NULL) == MA_INVALID_ARGUMENT);
     CHECK(ma_context_create(NULL) == MA_INVALID_ARGUMENT);

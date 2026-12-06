@@ -321,6 +321,7 @@
   "Telescope": [
    "single",
    "stack",
+   "lucky",
    "stars"
   ],
   "focus_frames": 8,

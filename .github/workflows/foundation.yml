@@ -46,6 +46,8 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/b25"
           "$RUNNER_TEMP/b25/bin/pip" install --quiet astronomy-engine==2.1.19
           MICROASTRA_CORE_LIB="$PWD/build/libmicroastra_core_host.so" "$RUNNER_TEMP/b25/bin/python" -m unittest discover -s validation/b25 -p 'test_*.py'
+      - name: B26 lucky imaging acceptance on synthetic blurred and shifted planets
+        run: MICROASTRA_CORE_LIB="$PWD/build/libmicroastra_core_host.so" python3 -m unittest discover -s validation/b26 -p 'test_*.py'
   sanitizers:
     # AddressSanitizer and UndefinedBehaviorSanitizer over every core test.
     runs-on: ubuntu-latest

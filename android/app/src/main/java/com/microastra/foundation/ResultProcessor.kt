@@ -31,6 +31,8 @@ object ResultProcessor {
         val intrinsics: Intrinsics.Pinhole? = null,
         /** B23: per-frame star alignment, for the result screen. */
         val stars: StarStackBridge.Result? = null,
+        /** B26: per-frame sharpness and selection of a lucky stack, for the result screen. */
+        val lucky: LuckyBridge.Result? = null,
     ) {
         val stacked: Boolean get() = resultPng != null
     }
@@ -91,6 +93,7 @@ object ResultProcessor {
                 if (display == null) "The photo could not be displayed, but the original is kept as captured." else "Single photo. Nothing was stacked.",
                 analysis, analysis?.let { a -> capture?.at(a.width, a.height) }, analysis?.let { a -> capture?.intrinsics(a.width, a.height) })
         }
+        if (mode == CaptureMode.LUCKY) return lucky(instrument, mode, frames, capture, ::provenance, progress)
         val working = frames.mapIndexed { i, jpeg ->
             progress("Preparing frame ${i + 1} of ${frames.size}")
             decodeUpright(jpeg, Gray8.MAX_SIDE)
@@ -142,6 +145,51 @@ object ResultProcessor {
         val png = ByteArrayOutputStream().use { out -> check(result.compress(Bitmap.CompressFormat.PNG, 100, out)); out.toByteArray() }
         return Outcome(instrument, mode, frames, result, png, shifts, provenance(status, width, height, shifts, null, r.width, r.height), message,
             AnalysisImage(pixels, r.width, r.height), capture?.at(r.width, r.height), capture?.intrinsics(r.width, r.height), r)
+    }
+
+    /**
+     * B26: lucky stack. Each frame is reduced to grey as it is decoded so a long burst never holds every bitmap at
+     * once. Same focus and zoom throughout, so geometry applies.
+     */
+    private fun lucky(
+        instrument: Instrument, mode: CaptureMode, frames: List<ByteArray>, capture: CaptureGeometry?,
+        provenance: (String?, Int?, Int?, List<Pair<Int, Int>>?, Int?, Int?, Int?) -> ProvenanceInput, progress: (String) -> Unit,
+    ): Outcome {
+        val grays = ArrayList<ByteArray>(frames.size)
+        var width = 0
+        var height = 0
+        var same = true
+        frames.forEachIndexed { i, jpeg ->
+            progress("Preparing frame ${i + 1} of ${frames.size}")
+            val b = decodeUpright(jpeg, Gray8.MAX_SIDE)
+            if (b == null || (i > 0 && (b.width != width || b.height != height))) {
+                same = false
+            } else {
+                width = b.width
+                height = b.height
+                grays.add(gray(b))
+                b.recycle()
+            }
+        }
+        val display = frames.firstOrNull()?.let { decodeUpright(it, 2048) }
+        if (!same || grays.size != frames.size || width < LuckyBridge.MIN_SIZE || height < LuckyBridge.MIN_SIZE) {
+            return Outcome(instrument, mode, frames, display, null, null, provenance("DECODE_FAILED", width.takeIf { it > 0 }, height.takeIf { it > 0 }, null, null, null, null),
+                "The frames could not be prepared for stacking. The originals are kept as captured.")
+        }
+        progress("Choosing the sharpest frames and stacking on device")
+        val r = LuckyBridge.stack(grays, width, height)
+        val status = StackSummary.statusName(r.status)
+        val message = LuckySummary.message(r.status, frames.size, r.selectedCount, r.stackedCount, r.referenceFrame, r.referenceNoise, r.stackNoise, r.width, r.height)
+        val pixels = r.pixels
+        if (r.status != EngineBridge.OK || pixels == null) {
+            return Outcome(instrument, mode, frames, display, null, null, provenance(status, width, height, null, null, null, null), message, lucky = r)
+        }
+        val record = LuckyRecord(LuckyBridge.KEEP_PERCENT, r.referenceFrame, r.framesUsed, r.referenceNoise, r.stackNoise)
+        val result = grayBitmap(pixels, r.width, r.height)
+        val png = ByteArrayOutputStream().use { out -> check(result.compress(Bitmap.CompressFormat.PNG, 100, out)); out.toByteArray() }
+        return Outcome(instrument, mode, frames, result, png, r.shifts,
+            provenance(status, width, height, r.shifts, null, r.width, r.height).copy(lucky = record), message,
+            AnalysisImage(pixels, r.width, r.height), capture?.at(r.width, r.height), capture?.intrinsics(r.width, r.height), lucky = r)
     }
 
     /** B21: focus stack of a sweep. Frames differ in focus and magnification, so the result carries no scale geometry. */

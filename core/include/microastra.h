@@ -356,6 +356,38 @@ typedef struct {
 ma_status ma_sky_identify(double unix_seconds, const ma_observer_v1 *observer, double azimuth_deg,
                           double altitude_deg, double radius_deg, ma_sky_object_v1 *candidates,
                           uint32_t capacity, ma_sky_identification_v1 *info);
+/* B26 lucky imaging (core/src/lucky.cpp): rank frames of a bright target (planet, Moon) by sharpness, keep
+ * the sharpest share, align them to the sharpest frame by translation and average them. Sharpness is the mean
+ * squared Laplacian of the 2x2-binned frame divided by its squared mean brightness, so a uniformly brighter
+ * frame does not score higher. Alignment: a coarse search on 4x reduced frames (up to 48 px, for a target
+ * drifting across an untracked view) then a fine search of +/-3 px; a frame whose match is ambiguous is left
+ * out. Noise is the Immerkaer (1996) estimate, in 8-bit levels, over the output region of the reference frame
+ * and of the stack. Translation only: no rotation, no de-rotation, no sub-pixel estimate, no deconvolution.
+ * Synthetic-tested (validation/b26); engineering output, not a measurement. */
+#define MA_CAP_LUCKY_STACK UINT64_C(2048)
+#define MA_LUCKY_MAX_FRAMES 32u
+#define MA_LUCKY_MIN_SIZE 160u
+#define MA_LUCKY_MARGIN 52u /* output is input size minus 2*margin on each axis */
+#define MA_LUCKY_MIN_KEEP_PERCENT 10u
+typedef struct {
+    uint32_t struct_size, abi_version;
+    uint32_t frame_count, width, height; /* output geometry */
+    uint32_t reference_frame;            /* sharpest frame */
+    uint32_t selected_mask;              /* frames in the sharpest share */
+    uint32_t stacked_mask;               /* selected frames that aligned and were averaged */
+    double sharpness[MA_LUCKY_MAX_FRAMES];
+    int32_t dx[MA_LUCKY_MAX_FRAMES], dy[MA_LUCKY_MAX_FRAMES]; /* frame(x+dx, y+dy) matches reference(x, y) */
+    double reference_noise, stack_noise;                      /* Immerkaer sigma, 8-bit levels */
+} ma_lucky_v1;
+/* count is 2..MA_LUCKY_MAX_FRAMES; keep_percent is MA_LUCKY_MIN_KEEP_PERCENT..100 and selects
+ * max(2, ceil(count*keep_percent/100)) frames (ties keep the earlier frame). Frames share geometry and colour
+ * label and are at least MA_LUCKY_MIN_SIZE on each side. out_pixels holds width*height bytes (rounded half-up
+ * mean) and must not overlap an input. Returns MA_AMBIGUOUS when fewer than two frames align or the reference
+ * frame has no detail (sharpness 0); sharpness, masks and reference are then still reported. Other failures
+ * reset all outputs after output validation. */
+ma_status ma_lucky_stack_gray8(ma_context *ctx, const ma_frame_v1 *const *frames, uint32_t count,
+                               uint32_t keep_percent, uint8_t *out_pixels, size_t out_capacity,
+                               ma_lucky_v1 *info);
 #ifdef __cplusplus
 }
 #endif

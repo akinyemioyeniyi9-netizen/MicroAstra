@@ -18,6 +18,9 @@ enum class CaptureMode(val frames: Int, val key: String, val label: String) {
     FOCUS(8, "focus", "Focus"),
     STARS(16, "stars", "Stars"),
 
+    /** B26: lucky imaging of a planet or the Moon; the sharpest share of the burst is aligned and averaged. */
+    LUCKY(24, "lucky", "Planet"),
+
     /** B24: microscope video; no frames go to the engine. */
     VIDEO(0, "video", "Video"),
     ;
@@ -28,6 +31,7 @@ enum class CaptureMode(val frames: Int, val key: String, val label: String) {
         STACK -> "$frames frames, aligned and stacked on device"
         FOCUS -> "$frames frames across a short focus sweep, merged for depth of field"
         STARS -> "$frames frames aligned on the stars (turn and shift) and stacked on device"
+        LUCKY -> "$frames frames; the sharpest ${LuckyBridge.KEEP_PERCENT} % aligned and stacked on device"
         VIDEO -> "Up to ${VideoPolicy.MAX_SECONDS} s of video, no audio, kept as recorded"
     }
 
@@ -35,6 +39,7 @@ enum class CaptureMode(val frames: Int, val key: String, val label: String) {
     val operation: String get() = when (this) {
         FOCUS -> "ma_focus_stack_gray8"
         STARS -> "ma_star_stack_gray8"
+        LUCKY -> "ma_lucky_stack_gray8"
         VIDEO -> "none"
         else -> "ma_burst_stack_gray8"
     }
@@ -42,7 +47,7 @@ enum class CaptureMode(val frames: Int, val key: String, val label: String) {
     companion object {
         /** Modes offered for [instrument]: focus stacking and video are for close subjects only. */
         fun available(instrument: Instrument): List<CaptureMode> =
-            if (instrument == Instrument.Microscope) listOf(SINGLE, STACK, FOCUS, VIDEO) else listOf(SINGLE, STACK, STARS)
+            if (instrument == Instrument.Microscope) listOf(SINGLE, STACK, FOCUS, VIDEO) else listOf(SINGLE, STACK, LUCKY, STARS)
     }
 }
 
@@ -144,6 +149,8 @@ data class ProvenanceInput(
     val resultHeight: Int?,
     /** B20: optical geometry of the burst; null when the camera did not report it (and for synthetic previews). */
     val geometry: CaptureGeometry? = null,
+    /** B26: which frames the lucky stack used; null for other modes. */
+    val lucky: LuckyRecord? = null,
 )
 
 /** Deterministic JSON (fixed key order, integers and strings only) so Android and iOS write identical records. */
@@ -160,9 +167,16 @@ object Provenance {
         "shifts_px lists rounded translations only. Engineering output, not an astrometric, photometric or limiting-magnitude claim. " +
         "Originals are unmodified."
 
+    const val LUCKY_LIMITATIONS = "Lucky stack of a reduced grey working copy on this device: frames ranked by a sharpness score, " +
+        "the sharpest share aligned by whole-pixel translation to the sharpest frame and averaged; the rest were left out. " +
+        "A phone burst is far slower than a planetary video camera, so this picks steadier moments rather than freezing the air. " +
+        "No de-rotation, sub-pixel alignment or deconvolution. Noise values are estimates that include fine detail. " +
+        "Engineering output, not a measurement. Originals are unmodified."
+
     fun limitationsText(mode: CaptureMode): String = when (mode) {
         CaptureMode.FOCUS -> FOCUS_LIMITATIONS
         CaptureMode.STARS -> STAR_LIMITATIONS
+        CaptureMode.LUCKY -> LUCKY_LIMITATIONS
         else -> LIMITATIONS
     }
 
@@ -192,7 +206,7 @@ object Provenance {
             "\"frames_requested\":${p.framesRequested},\"frames_captured\":${p.originals.size},\"engine\":$engine," +
             "\"shifts_px\":$shifts,\"failed_frame\":${num(p.failedFrame)},\"result\":$result," +
             "\"originals\":${originals.joinToString(",", "[", "]")},\"limitations\":${str(limitationsText(p.mode))}" +
-            (p.geometry?.let { ",\"geometry\":${it.json()}" } ?: "") + "}"
+            (p.geometry?.let { ",\"geometry\":${it.json()}" } ?: "") + (p.lucky?.let { ",\"lucky\":${it.json()}" } ?: "") + "}"
     }
 
     fun originalName(index: Int): String = "frame_$index.jpg"
