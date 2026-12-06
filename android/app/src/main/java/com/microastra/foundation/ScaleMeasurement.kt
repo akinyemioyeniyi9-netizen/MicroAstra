@@ -129,11 +129,11 @@ data class CaptureGeometry(
         return "{\"camera_id\":\"${safe(cameraId)}\",\"zoom_x1000\":${fx(zoom.toDouble(), 1000.0)},\"focus_unit\":\"${safe(focusUnit)}\"," +
             "\"focus_x10000\":$values,\"burst_focus_x10000\":$burst,\"nearest_focus_x10000\":${fx(nearestFocus.toDouble(), 10_000.0)}" +
             (fieldOfViewDeg?.let { ",\"field_of_view_deg_x10000\":${fx(it, 10_000.0)}" } ?: "") + "}"
+    }
 
     /** B23: pinhole intrinsics for an analysis image of [width] x [height] from this burst; null without a field of view. */
     fun intrinsics(width: Int, height: Int): Intrinsics.Pinhole? =
         fieldOfViewDeg?.let { Intrinsics.fromFieldOfView(it, width, height, zoom.toDouble()) }
-    }
 
     companion object {
         const val DIOPTERS = "diopters"
