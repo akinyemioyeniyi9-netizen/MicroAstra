@@ -30,7 +30,7 @@ enum FlowPreview {
 /// camera session), live camera with preview and shutter on one screen, then the stacked result to save or discard.
 /// Mirrors android/.../CaptureFlow.kt.
 struct InstrumentFlow: View {
-    enum Stage { case mode, camera, result, analyse }
+    enum Stage { case mode, camera, result, analyse, sky }
     let instrument: Instrument
     let store: ObservationStore
     var openLaboratory: () -> Void
@@ -141,7 +141,7 @@ struct InstrumentFlow: View {
         Group {
             switch stage {
             case .mode:
-                ModeScreen(instrument: instrument, accent: accent, mode: $mode, note: note) {
+                ModeScreen(instrument: instrument, accent: accent, mode: $mode, note: note, openSky: { stage = .sky }) {
                     if CameraStartGate.needsSunCheck(instrument) { sunSheet = true } else { startCamera() }
                 }
             case .camera:
@@ -155,6 +155,8 @@ struct InstrumentFlow: View {
                              save: save, openLaboratory: openLaboratory,
                              captureAgain: { outcome = nil; saved = nil; stage = .camera },
                              analyse: { tool = $0; stage = .analyse })
+            case .sky:
+                SkyScreen(accent: accent)
             case .analyse:
                 if let o = outcome, let image = o.analysis {
                     if tool == .count {
@@ -168,14 +170,14 @@ struct InstrumentFlow: View {
             }
         }
         .brandScreenBackground()
-        .navigationTitle(stage == .analyse ? tool.title : stage == .result ? (outcome?.mode == .single ? "Photo" : outcome?.mode == .focus ? "Focus stack" : outcome?.mode == .stars ? "Star stack" : "Stacked result") : instrument.rawValue)
+        .navigationTitle(stage == .sky ? "Sky now" : stage == .analyse ? tool.title : stage == .result ? (outcome?.mode == .single ? "Photo" : outcome?.mode == .focus ? "Focus stack" : outcome?.mode == .stars ? "Star stack" : "Stacked result") : instrument.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(stage != .mode)
         .toolbar {
             if stage != .mode {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button {
-                        if stage == .analyse { stage = .result } else if stage == .camera || synthetic { leaveCamera() } else { outcome = nil; saved = nil; stage = .camera }
+                        if stage == .sky { stage = .mode } else if stage == .analyse { stage = .result } else if stage == .camera || synthetic { leaveCamera() } else { outcome = nil; saved = nil; stage = .camera }
                     } label: { Image(systemName: "chevron.left").font(.body.weight(.semibold)) }
                     .accessibilityLabel("Back")
                 }
@@ -215,7 +217,7 @@ struct InstrumentFlow: View {
 
 // MARK: - Shared chrome
 
-private struct CompactSafetyLine: View {
+struct CompactSafetyLine: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let dark = scheme == .dark
@@ -278,7 +280,7 @@ extension InfoRow where Trailing == EmptyView {
     }
 }
 
-private struct Hairline: View {
+struct Hairline: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View { Rectangle().fill(BrandColors.resolve(scheme).hairline).frame(height: 1) }
 }
@@ -301,6 +303,7 @@ private struct ModeScreen: View {
     let accent: Color
     @Binding var mode: CaptureMode
     let note: String
+    var openSky: () -> Void = {}
     var openCamera: () -> Void
     @Environment(\.colorScheme) private var scheme
     var body: some View {
@@ -339,6 +342,16 @@ private struct ModeScreen: View {
                             .buttonStyle(.plain)
                             .accessibilityHint("Switches between the capture modes")
                             Hairline()
+                            if !micro {
+                                Button(action: openSky) {
+                                    InfoRow(systemImage: "sparkles", accent: accent, title: "Sky now",
+                                            detail: "Sun, Moon, planets and bright stars from your location, worked out offline") {
+                                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundColor(colors.secondaryText)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                Hairline()
+                            }
                             InfoRow(systemImage: "lock.shield", accent: accent, title: "Keep original frames", detail: "Always saved with the result for later checks") {
                                 Toggle("", isOn: .constant(true)).labelsHidden().disabled(true).tint(accent).accessibilityValue("Always on")
                             }

@@ -56,6 +56,15 @@ class PackageTests(unittest.TestCase):
         self.write()
         with self.assertRaises(ValueError):
             inspect_ipa(self.path)
+    def test_when_in_use_location_allowed(self):
+        self.info["NSLocationWhenInUseUsageDescription"] = "fixture"
+        self.write()
+        inspect_ipa(self.path)
+    def test_always_location_rejected(self):
+        self.info["NSLocationAlwaysAndWhenInUseUsageDescription"] = "fixture"
+        self.write()
+        with self.assertRaises(ValueError):
+            inspect_ipa(self.path)
     def test_wrong_bundle(self):
         self.info["CFBundleIdentifier"] = "bad"
         self.write()

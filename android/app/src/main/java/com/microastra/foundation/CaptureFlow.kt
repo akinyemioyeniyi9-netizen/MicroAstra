@@ -64,7 +64,7 @@ internal object PreviewHooks {
     @Volatile var stage: String? = null
 }
 
-private enum class Stage { MODE, CAMERA, RESULT, ANALYSE }
+private enum class Stage { MODE, CAMERA, RESULT, ANALYSE, SKY }
 
 /**
  * Microscope and Telescope flow, following the design mock-ups: mode screen, Sun safety check (Telescope, every
@@ -133,7 +133,8 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
 
     Box(Modifier.fillMaxSize()) {
         when (stage) {
-            Stage.MODE -> ModeScreen(instrument, accent, mode, { mode = it }, permissionNote, onBack = onExit) {
+            Stage.SKY -> SkyScreen(accent, onBack = { stage = Stage.MODE })
+            Stage.MODE -> ModeScreen(instrument, accent, mode, { mode = it }, permissionNote, onBack = onExit, openSky = { stage = Stage.SKY }) {
                 if (CameraStartGate.needsSunCheck(instrument)) sunSheet = true else startCamera()
             }
             Stage.CAMERA -> CameraScreen(instrument, accent, mode, { mode = it }, foreground, onBack = { stage = Stage.MODE }, openLaboratory = openLaboratory, store = store) { frames, lens, geometry ->
@@ -189,7 +190,7 @@ fun InstrumentFlow(instrument: Instrument, store: ObservationStore, foreground: 
 // MARK: Shared chrome
 
 @Composable
-private fun FlowTopBar(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit) {
+internal fun FlowTopBar(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit) {
     val colors = LocalBrandColors.current
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
@@ -203,7 +204,7 @@ private fun FlowTopBar(title: String, onBack: () -> Unit, trailing: @Composable 
 }
 
 @Composable
-private fun CompactSafetyLine() {
+internal fun CompactSafetyLine() {
     val dark = LocalBrandColors.current.dark
     val fg = cautionColor(dark)
     val shape = RoundedCornerShape(12.dp)
@@ -245,7 +246,7 @@ private fun InfoRow(glyph: Glyph?, accent: Color, title: String, detail: String?
 }
 
 @Composable
-private fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(LocalBrandColors.current.hairline))
+internal fun Hairline() = Box(Modifier.fillMaxWidth().height(1.dp).background(LocalBrandColors.current.hairline))
 
 /** Overlay label drawn on the preview; always dark with white text so it reads over any image. */
 @Composable
@@ -257,7 +258,7 @@ private fun PreviewLabel(text: String, modifier: Modifier = Modifier) {
 // MARK: Mode screen (mock-up 03 / 04)
 
 @Composable
-private fun ModeScreen(instrument: Instrument, accent: Color, mode: CaptureMode, setMode: (CaptureMode) -> Unit, note: String, onBack: () -> Unit, openCamera: () -> Unit) {
+private fun ModeScreen(instrument: Instrument, accent: Color, mode: CaptureMode, setMode: (CaptureMode) -> Unit, note: String, onBack: () -> Unit, openSky: () -> Unit = {}, openCamera: () -> Unit) {
     val colors = LocalBrandColors.current
     val micro = instrument == Instrument.Microscope
     val enabled = BuildConfig.CAPTURE_VALIDATION_ENABLED
@@ -284,6 +285,10 @@ private fun ModeScreen(instrument: Instrument, accent: Color, mode: CaptureMode,
                     InfoRow(Glyph.LAYERS, accent, "Capture", mode.detail, mode.label,
                         onClick = { setMode(modes[(modes.indexOf(mode) + 1) % modes.size]) })
                     Hairline()
+                    if (!micro) {
+                        InfoRow(Glyph.STAR, accent, "Sky now", "Sun, Moon, planets and bright stars from your location, worked out offline", onClick = openSky)
+                        Hairline()
+                    }
                     InfoRow(Glyph.SHIELD, accent, "Keep original frames", "Always saved with the result for later checks") {
                         Switch(checked = true, onCheckedChange = null, enabled = false, colors = SwitchDefaults.colors(disabledCheckedTrackColor = accent.copy(alpha = .7f)),
                             modifier = Modifier.semantics { stateDescription = "Always on" })

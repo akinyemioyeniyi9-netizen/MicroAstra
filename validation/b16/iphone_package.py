@@ -58,7 +58,9 @@ def inspect_ipa(path):
         require(switch == "NO" or (switch == "YES" and camera_authorised()), "Camera switch missing or enabled without authorisation")
         require(not info.get("UIBackgroundModes"), "Unexpected background capability")
         usages = {k for k in info if k.startswith("NS") and "UsageDescription" in k}
-        require(usages <= {"NSCameraUsageDescription"}, "Unexpected usage declaration")
+        # B25 adds approximate when-in-use location for the sky map; microphone, photos and tracking stay excluded.
+        require(usages <= {"NSCameraUsageDescription", "NSLocationWhenInUseUsageDescription"},
+                "Unexpected usage declaration")
         inspect_executable(z.read(PREFIX + "MicroAstra"))
     return {"candidate": "UNSIGNED_IPHONEOS_ARM64_IPA",
             "minimum_ios": "16.0", "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
