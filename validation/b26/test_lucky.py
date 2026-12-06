@@ -1,7 +1,7 @@
 """B26 acceptance of the engine's lucky imaging on synthetic planets.
 
 Predeclared engineering criteria (synthetic, before any device evidence):
-  * 3 random sequences of 12 frames, blur 0-5 box passes, shifts up to +/-20 px across and +/-15 px down, noise +/-6,
+  * 3 random sequences of 12 frames, blur 0-5 box passes, shifts up to +/-22 px across and +/-15 px down, noise +/-6,
     keeping 25 %: the reference frame has the least blur; the selected frames are on average at least 1 pass sharper
     than all frames; every selected frame aligns and its shift is recovered exactly;
   * the 25 % lucky stack is closer to the sharp, noiseless disc (rms) than the mean of all 12 aligned frames;
@@ -16,10 +16,9 @@ import os
 import random
 import unittest
 
-from lucky_engine import (FIXTURE, MA_AMBIGUOUS, MA_OK, MARGIN, Engine, box_blur, engine_path, fixture_text,
-                          quantise, sharp_planet)
+from lucky_engine import FIXTURE, MA_AMBIGUOUS, MA_OK, MARGIN, Engine, Planets, engine_path, fixture_text, quantise
 
-W, H = 128, 112
+W, H = 224, 176
 
 
 def crop(img, x0, y0, w, h):
@@ -54,6 +53,7 @@ class LuckyAcceptance(unittest.TestCase):
                 raise AssertionError("MICROASTRA_CORE_LIB must point at the host engine in CI")
             raise unittest.SkipTest("MICROASTRA_CORE_LIB not set")
         cls.engine = Engine(path)
+        cls.planets = Planets(W, H)
 
     @classmethod
     def tearDownClass(cls):
@@ -69,15 +69,8 @@ class LuckyAcceptance(unittest.TestCase):
             rng = random.Random(2600 + t)
             blur = [rng.randint(0, 5) for _ in range(12)]
             blur[rng.randrange(12)] = 0
-            shifts = [(rng.randint(-20, 20), rng.randint(-15, 15)) for _ in range(12)]
-            cache = {}
-            frames = []
-            for i in range(12):
-                sx, sy = shifts[i]
-                key = (sx, sy)
-                if key not in cache:
-                    cache[key] = sharp_planet(W, H, 64 + sx, 56 + sy)
-                frames.append(quantise(box_blur(cache[key], W, H, blur[i]), 6, rng))
+            shifts = [(rng.randint(-22, 22), rng.randint(-15, 15)) for _ in range(12)]
+            frames = [self.planets.frame(sx, sy, blur[i], 6, rng) for i, (sx, sy) in enumerate(shifts)]
             status, info, lucky = self.engine.lucky(frames, W, H, 25)
             self.assertEqual(status, MA_OK)
             ref = info.reference_frame
@@ -89,7 +82,7 @@ class LuckyAcceptance(unittest.TestCase):
             for i in selected:
                 self.assertEqual((info.dx[i], info.dy[i]),
                                  (shifts[i][0] - shifts[ref][0], shifts[i][1] - shifts[ref][1]))
-            truth = crop(sharp_planet(W, H, 64 + shifts[ref][0], 56 + shifts[ref][1]), MARGIN, MARGIN, ow, oh)
+            truth = crop(self.planets.truth(*shifts[ref]), MARGIN, MARGIN, ow, oh)
             status_all, info_all, mean_all = self.engine.lucky(frames, W, H, 100)
             self.assertEqual(status_all, MA_OK)
             self.assertEqual(info_all.stacked_mask, 0xFFF)
@@ -99,7 +92,7 @@ class LuckyAcceptance(unittest.TestCase):
 
     def test_featureless_frames(self):
         rng = random.Random(9)
-        disc = quantise(sharp_planet(W, H, 64, 56), 4, rng)
+        disc = quantise(self.planets.truth(0, 0), 4, rng)
         flat = bytes([40] * (W * H))
         status, info, _ = self.engine.lucky([disc, flat, disc], W, H, 100)
         self.assertEqual(status, MA_OK)

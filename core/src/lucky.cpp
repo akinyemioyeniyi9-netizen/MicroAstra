@@ -15,10 +15,10 @@
 
 namespace {
 
-constexpr uint32_t kFactor = 4;       // coarse reduction
-constexpr int32_t kCoarseRadius = 6;  // reduced pixels: 24 input pixels
-constexpr int32_t kFineRadius = 3;    // input pixels around the coarse shift
-constexpr double kAmbiguity = 1e-5;   // normalised MSE gap between the best two candidates
+constexpr uint32_t kFactor = 4;        // coarse reduction
+constexpr int32_t kCoarseRadius = 12;  // reduced pixels: 48 input pixels
+constexpr int32_t kFineRadius = 3;     // input pixels around the coarse shift
+constexpr double kAmbiguity = 1e-5;    // normalised MSE gap between the best two candidates
 constexpr double kPi = 3.14159265358979323846;
 static_assert(kCoarseRadius * static_cast<int32_t>(kFactor) + kFineRadius <=
                   static_cast<int32_t>(MA_LUCKY_MARGIN),
@@ -222,7 +222,9 @@ extern "C" ma_status ma_lucky_stack_gray8(ma_context *ctx, const ma_frame_v1 *co
             uint64_t support = 0;
             ma_status s = coarse(ctx, small_ref, small_mov, sw, sh, c, support);
             if (s != MA_OK) return s;
-            if (c.ambiguous(support)) continue;
+            // Ambiguous, or best at the edge of the window (the true shift may lie beyond it): left out.
+            if (c.ambiguous(support) || std::abs(c.dx) == kCoarseRadius || std::abs(c.dy) == kCoarseRadius)
+                continue;
             Best f;
             s = fine(ctx, ref, frames[i], c.dx * static_cast<int32_t>(kFactor),
                      c.dy * static_cast<int32_t>(kFactor), w, h, f, support);

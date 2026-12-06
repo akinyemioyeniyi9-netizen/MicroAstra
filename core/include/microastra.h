@@ -359,15 +359,15 @@ ma_status ma_sky_identify(double unix_seconds, const ma_observer_v1 *observer, d
 /* B26 lucky imaging (core/src/lucky.cpp): rank frames of a bright target (planet, Moon) by sharpness, keep
  * the sharpest share, align them to the sharpest frame by translation and average them. Sharpness is the mean
  * squared Laplacian of the 2x2-binned frame divided by its squared mean brightness, so a uniformly brighter
- * frame does not score higher. Alignment: a coarse search on 4x reduced frames (up to 24 px) then a fine
- * search of +/-3 px; a frame whose match is ambiguous is left out. Noise is the Immerkaer (1996) estimate, in
- * 8-bit levels, over the output region of the reference frame and of the stack. Translation only: no
- * rotation, no de-rotation, no sub-pixel estimate, no deconvolution. Synthetic-tested (validation/b26);
- * engineering output, not a measurement. */
+ * frame does not score higher. Alignment: a coarse search on 4x reduced frames (up to 48 px, for a target
+ * drifting across an untracked view) then a fine search of +/-3 px; a frame whose match is ambiguous is left
+ * out. Noise is the Immerkaer (1996) estimate, in 8-bit levels, over the output region of the reference frame
+ * and of the stack. Translation only: no rotation, no de-rotation, no sub-pixel estimate, no deconvolution.
+ * Synthetic-tested (validation/b26); engineering output, not a measurement. */
 #define MA_CAP_LUCKY_STACK UINT64_C(2048)
 #define MA_LUCKY_MAX_FRAMES 32u
-#define MA_LUCKY_MIN_SIZE 96u
-#define MA_LUCKY_MARGIN 28u /* output is input size minus 2*margin on each axis */
+#define MA_LUCKY_MIN_SIZE 160u
+#define MA_LUCKY_MARGIN 52u /* output is input size minus 2*margin on each axis */
 #define MA_LUCKY_MIN_KEEP_PERCENT 10u
 typedef struct {
     uint32_t struct_size, abi_version;

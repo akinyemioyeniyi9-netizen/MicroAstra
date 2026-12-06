@@ -20,7 +20,7 @@ FIXTURE = ROOT / "shared" / "conformance" / "engine_lucky.json"
 MA_OK, MA_INVALID_ARGUMENT, MA_AMBIGUOUS = 0, 1, 7
 ABI = 1
 MAX_FRAMES = 32
-MARGIN = 28
+MARGIN = 52
 
 
 class Frame(ctypes.Structure):
@@ -95,15 +95,39 @@ def quantise(img, noise, rng):
     return bytes(max(0, min(255, int(round(v + (rng.uniform(-noise, noise) if noise else 0))))) for v in img)
 
 
-def planet_frame(width, height, cx, cy, blur, noise, seed):
-    rng = random.Random(seed)
-    return quantise(box_blur(sharp_planet(width, height, cx, cy), width, height, blur), noise, rng)
+def shifted(img, width, height, sx, sy, fill=12.0):
+    """img moved by (sx, sy) whole pixels; uncovered pixels take the sky level."""
+    out = [fill] * (width * height)
+    for y in range(max(0, sy), min(height, height + sy)):
+        row, src = y * width, (y - sy) * width - sx
+        for x in range(max(0, sx), min(width, width + sx)):
+            out[row + x] = img[src + x]
+    return out
+
+
+class Planets:
+    """Blurred centred discs, cached per blur, then shifted: the same as rendering each frame directly while the
+    disc stays clear of the blur border."""
+
+    def __init__(self, width, height):
+        self.width, self.height = width, height
+        self.sharp = sharp_planet(width, height, width // 2, height // 2)
+        self.blurred = {}
+
+    def frame(self, sx, sy, blur, noise, rng):
+        if blur not in self.blurred:
+            self.blurred[blur] = box_blur(self.sharp, self.width, self.height, blur)
+        return quantise(shifted(self.blurred[blur], self.width, self.height, sx, sy), noise, rng)
+
+    def truth(self, sx, sy):
+        return shifted(self.sharp, self.width, self.height, sx, sy)
 
 
 def fixture_cases():
-    w, h = 128, 112
-    plan = [(2, 4, -3), (0, -6, 5), (1, 9, 2), (3, -2, -8)]
-    frames = [planet_frame(w, h, 64 + sx, 56 + sy, b, 5, 260 + i).hex() for i, (b, sx, sy) in enumerate(plan)]
+    w, h = 176, 160
+    planets = Planets(w, h)
+    plan = [(2, 4, -3), (0, -6, 5), (1, 19, 2), (3, -2, -8)]
+    frames = [planets.frame(sx, sy, b, 5, random.Random(260 + i)).hex() for i, (b, sx, sy) in enumerate(plan)]
     flat = bytes([70] * (w * h)).hex()
     return [{"name": "blurred-shifted-disc", "width": w, "height": h, "keep_percent": 50, "frames_hex": frames},
             {"name": "flat-frames", "width": w, "height": h, "keep_percent": 100, "frames_hex": [flat, flat]}]

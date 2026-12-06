@@ -26,7 +26,7 @@ struct Rng {
     }
 };
 
-constexpr uint32_t W = 160, H = 128;
+constexpr uint32_t W = 224, H = 192;
 
 // Banded disc centred at (cx, cy), radius 30, then `blur` passes of a 3x3 box mean, then uniform noise.
 std::vector<uint8_t> planet(int cx, int cy, int blur, double noise, Rng &rng) {
@@ -85,9 +85,9 @@ void lucky(ma_context *ctx) {
     std::vector<std::vector<uint8_t>> pix;
     int sx[12], sy[12];
     for (int i = 0; i < 12; ++i) {
-        sx[i] = static_cast<int>(std::lround(rng.next() * 40 - 20));
-        sy[i] = static_cast<int>(std::lround(rng.next() * 30 - 15));
-        pix.push_back(planet(80 + sx[i], 64 + sy[i], blur[i], 6, rng));
+        sx[i] = static_cast<int>(std::lround(rng.next() * 48 - 24));
+        sy[i] = static_cast<int>(std::lround(rng.next() * 36 - 18));
+        pix.push_back(planet(112 + sx[i], 96 + sy[i], blur[i], 6, rng));
     }
     std::vector<ma_frame_v1> views;
     for (auto &p : pix)
@@ -122,6 +122,26 @@ void lucky(ma_context *ctx) {
                 check(info.sharpness[i] > info.sharpness[j], "sharper frames score higher");
     check(info.reference_noise > 2 && info.stack_noise < 0.8 * info.reference_noise, "stack lowers noise");
 
+    // A 44 px drift is found; a 70 px drift is beyond the search and is left out, not misaligned.
+    {
+        Rng r2{44};
+        std::vector<uint8_t> a = planet(80, 96, 0, 5, r2), b = planet(124, 96, 0, 5, r2),
+                             c = planet(150, 96, 1, 5, r2);
+        ma_frame_v1 va = view(a), vb = view(b), vc = view(c);
+        const ma_frame_v1 *seq[3] = {&va, &vb, &vc};
+        info = fresh();
+        check(ma_lucky_stack_gray8(ctx, seq, 3, 100, out.data(), out.size(), &info) == MA_OK, "drift ok");
+        check(info.reference_frame != 2 && (info.stacked_mask & 3u) == 3u, "44 px drift aligned");
+        check(info.dx[1 - info.reference_frame] == (info.reference_frame == 0 ? 44 : -44),
+              "44 px drift measured");
+        check(!(info.stacked_mask & 4u) || info.dx[2] == 150 - (info.reference_frame == 0 ? 80 : 124),
+              "a far frame is either left out or correctly placed");
+        const ma_frame_v1 *far[2] = {&va, &vc};
+        info = fresh();
+        check(ma_lucky_stack_gray8(ctx, far, 2, 100, out.data(), out.size(), &info) == MA_AMBIGUOUS,
+              "70 px left out");
+    }
+
     // Keeping every frame aligns them all.
     info = fresh();
     check(ma_lucky_stack_gray8(ctx, ptrs.data(), 12, 100, out.data(), out.size(), &info) == MA_OK &&
@@ -151,7 +171,7 @@ void abstain_and_reject(ma_context *ctx) {
     check(out[0] == 7, "abstention writes no image");
 
     Rng rng{7};
-    std::vector<uint8_t> p = planet(80, 64, 0, 4, rng);
+    std::vector<uint8_t> p = planet(112, 96, 0, 4, rng);
     ma_frame_v1 v = view(p);
     const ma_frame_v1 *mixed[2] = {&v, &f};
     info = fresh();
