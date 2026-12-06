@@ -72,6 +72,9 @@ final class StarStackTests: XCTestCase {
                 XCTAssertNil(got)
             }
         }
+        let p = f["provenance"] as! [String: String]
+        XCTAssertEqual(CaptureMode.stars.operation, p["operation"])
+        XCTAssertEqual(Provenance.limitationsText(.stars), p["limitations"])
         for c in f["format_angle"] as! [[String: Any]] {
             XCTAssertEqual(Intrinsics.formatAngle(degrees: num(c["deg"]), standardUncertaintyDeg: num(c["u"])), c["expected"] as! String)
         }

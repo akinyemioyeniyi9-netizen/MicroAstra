@@ -212,9 +212,18 @@ public struct CaptureGeometry: Equatable {
     public let focus: [Float?]
     public let nearestFocus: Float
     public let focusUnit: String
+    /// B23: field of view across the image's long side at zoom 1, degrees, as the platform reports it; nil if unknown.
+    public let fieldOfViewDeg: Double?
 
-    public init(cameraId: String, zoom: Float, focus: [Float?], nearestFocus: Float, focusUnit: String = CaptureGeometry.lensPositionPercent) {
+    public init(cameraId: String, zoom: Float, focus: [Float?], nearestFocus: Float, focusUnit: String = CaptureGeometry.lensPositionPercent,
+                fieldOfViewDeg: Double? = nil) {
         self.cameraId = cameraId; self.zoom = zoom; self.focus = focus; self.nearestFocus = nearestFocus; self.focusUnit = focusUnit
+        self.fieldOfViewDeg = fieldOfViewDeg
+    }
+
+    /// B23: pinhole intrinsics for an analysis image of `width` x `height` from this burst; nil without a field of view.
+    public func intrinsics(width: Int, height: Int) -> Intrinsics.Pinhole? {
+        fieldOfViewDeg.flatMap { Intrinsics.fromFieldOfView($0, width: width, height: height, zoom: Double(zoom)) }
     }
 
     /// Focus of the whole burst for calibration binding (see ScaleMeasurement.burstFocus).
@@ -238,7 +247,8 @@ public struct CaptureGeometry: Equatable {
         let values = "[" + focus.map { $0.map { String(fx(Double($0), 10_000)) } ?? "null" }.joined(separator: ",") + "]"
         let burst = burstFocus.map { String(fx($0, 10_000)) } ?? "null"
         return "{\"camera_id\":\"\(safe(cameraId))\",\"zoom_x1000\":\(fx(Double(zoom), 1000)),\"focus_unit\":\"\(safe(focusUnit))\","
-            + "\"focus_x10000\":\(values),\"burst_focus_x10000\":\(burst),\"nearest_focus_x10000\":\(fx(Double(nearestFocus), 10_000))}"
+            + "\"focus_x10000\":\(values),\"burst_focus_x10000\":\(burst),\"nearest_focus_x10000\":\(fx(Double(nearestFocus), 10_000))"
+            + (fieldOfViewDeg.map { ",\"field_of_view_deg_x10000\":\(fx($0, 10_000))" } ?? "") + "}"
     }
 }
 

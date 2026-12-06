@@ -63,6 +63,7 @@ class FocusStackConformanceTest {
             assertEquals((0 until a.length()).map { a.getString(it) }, CaptureMode.available(i).map { it.key })
         }
         assertEquals(modes.getInt("focus_frames"), CaptureMode.FOCUS.frames)
+        assertEquals(modes.getInt("stars_frames"), CaptureMode.STARS.frames)
         val p = f.getJSONObject("focus_provenance")
         val s = p.getJSONArray("shifts")
         val input = ProvenanceInput(Instrument.Microscope, p.getLong("created_ms"), "test", CaptureMode.FOCUS, p.getString("lens"), CaptureMode.FOCUS.frames,

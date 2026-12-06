@@ -65,6 +65,9 @@ class StarStackConformanceTest {
                 assertEquals(e.getDouble("u"), got.focalURel, 0.0)
             }
         }
+        val p = f.getJSONObject("provenance")
+        assertEquals(p.getString("operation"), CaptureMode.STARS.operation)
+        assertEquals(p.getString("limitations"), Provenance.limitationsText(CaptureMode.STARS))
         f.objects("format_angle").forEach { assertEquals(it.getString("expected"), Intrinsics.formatAngle(it.getDouble("deg"), it.getDouble("u"))) }
         f.objects("summary").forEach {
             assertEquals(it.getString("expected"),

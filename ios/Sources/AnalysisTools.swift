@@ -2,13 +2,17 @@ import Foundation
 
 /// Analysis tools offered on a Microscope result. Mirrors android/.../AnalysisTools.kt.
 enum AnalysisTool: CaseIterable, Hashable {
-    case calibrate, measure, count
+    case calibrate, measure, count, angle
+
+    /// Tools offered on a result: scale, length and counting for the Microscope; angles on the sky for the Telescope.
+    static func available(_ instrument: Instrument) -> [AnalysisTool] { instrument == .microscope ? [.calibrate, .measure, .count] : [.angle] }
 
     var title: String {
         switch self {
         case .calibrate: return "Calibrate scale"
         case .measure: return "Measure length"
         case .count: return "Count objects"
+        case .angle: return "Measure angle"
         }
     }
 
@@ -17,6 +21,7 @@ enum AnalysisTool: CaseIterable, Hashable {
         case .calibrate: return "ruler"
         case .measure: return "arrow.left.and.right"
         case .count: return "circle.grid.cross"
+        case .angle: return "angle"
         }
     }
 }
@@ -51,6 +56,7 @@ struct AnalysisScreen: View {
     let image: AnalysisImage
     let geometry: ScaleMeasurement.Geometry?
     let calibrations: CalibrationStore
+    var intrinsics: Intrinsics.Pinhole? = nil
     @Environment(\.colorScheme) private var scheme
     @State private var a = CGPoint.zero
     @State private var b = CGPoint.zero
@@ -102,6 +108,7 @@ struct AnalysisScreen: View {
                             switch tool {
                             case .calibrate: calibratePanel(colors, lengthPx)
                             case .measure, .count: measurePanel(colors, lengthPx)
+                            case .angle: anglePanel(colors, lengthPx)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -213,6 +220,20 @@ struct AnalysisScreen: View {
         } else {
             Text("Line \(Self.f1(lengthPx)) px. No calibrated length.").font(.subheadline.weight(.medium)).foregroundColor(colors.text)
             Text(AnalysisTargets.calibrationReason(geometry, calibrations)).font(.caption).foregroundColor(colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private func anglePanel(_ colors: BrandColors, _ lengthPx: Double) -> some View {
+        if let k = intrinsics {
+            let m = StarStackBridge.angle(k, x0: Double(a.x), y0: Double(a.y), x1: Double(b.x), y1: Double(b.y), pointUPx: AnalysisTargets.pointUncertaintyPx)
+            Text(m.status == EngineBridge.ok ? Intrinsics.formatAngle(degrees: m.degrees, standardUncertaintyDeg: m.uncertaintyDegrees) : "Angle unavailable.")
+                .font(.headline).foregroundColor(colors.text)
+            Text("Angle on the sky between the two ends. Uses the lens field of view the phone reports, assumes no lens distortion and a 3 % focal uncertainty. Unvalidated until checked on this phone against a known separation.")
+                .font(.caption).foregroundColor(colors.secondaryText).fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text("Line \(Self.f1(lengthPx)) px. No angle.").font(.subheadline.weight(.medium)).foregroundColor(colors.text)
+            Text("This capture did not report the lens field of view, so angles cannot be worked out.").font(.caption).foregroundColor(colors.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

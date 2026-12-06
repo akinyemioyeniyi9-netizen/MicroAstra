@@ -47,6 +47,14 @@ enum class AnalysisTool(val title: String) {
     CALIBRATE("Calibrate scale"),
     MEASURE("Measure length"),
     COUNT("Count objects"),
+    ANGLE("Measure angle"),
+    ;
+
+    companion object {
+        /** Tools offered on a result: scale, length and counting for the Microscope; angles on the sky for the Telescope. */
+        fun available(instrument: Instrument): List<AnalysisTool> =
+            if (instrument == Instrument.Microscope) listOf(CALIBRATE, MEASURE, COUNT) else listOf(ANGLE)
+    }
 }
 
 /** Known-pitch targets the user can photograph. Pitch tolerance assumed 1 % (typical printed ruler or stage micrometer). */
@@ -80,6 +88,7 @@ fun AnalysisScreen(
     geometry: ScaleMeasurement.Geometry?,
     calibrations: CalibrationStore,
     onBack: () -> Unit,
+    intrinsics: Intrinsics.Pinhole? = null,
 ) {
     val colors = LocalBrandColors.current
     val scope = rememberCoroutineScope()
@@ -202,6 +211,19 @@ fun AnalysisScreen(
                             if (note.isNotEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = colors.text)
                         }
                         AnalysisTool.COUNT -> Unit // shown by CountScreen
+                        AnalysisTool.ANGLE -> {
+                            val k = intrinsics
+                            if (k == null) {
+                                Text(String.format(Locale.ROOT, "Line %.1f px. No angle.", lengthPx), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = colors.text)
+                                Text("This capture did not report the lens field of view, so angles cannot be worked out.", style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                            } else {
+                                val m = StarStackBridge.angle(k, a.x.toDouble(), a.y.toDouble(), b.x.toDouble(), b.y.toDouble(), POINT_UNCERTAINTY_PX)
+                                Text(if (m.status == EngineBridge.OK) Intrinsics.formatAngle(m.degrees, m.uncertaintyDegrees) else "Angle unavailable.",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = colors.text)
+                                Text("Angle on the sky between the two ends. Uses the lens field of view the phone reports, assumes no lens distortion and a 3 % focal uncertainty. Unvalidated until checked on this phone against a known separation.",
+                                    style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
+                            }
+                        }
                         AnalysisTool.MEASURE -> {
                             val cal = applicable
                             if (cal == null) {

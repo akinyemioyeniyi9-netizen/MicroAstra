@@ -133,7 +133,7 @@ struct InstrumentFlow: View {
                     if tool == .count {
                         CountScreen(accent: accent, image: image, geometry: o.geometry, calibrations: calibrations)
                     } else {
-                        AnalysisScreen(tool: tool, accent: accent, image: image, geometry: o.geometry, calibrations: calibrations)
+                        AnalysisScreen(tool: tool, accent: accent, image: image, geometry: o.geometry, calibrations: calibrations, intrinsics: o.intrinsics)
                     }
                 } else {
                     Color.clear.onAppear { stage = .result }
@@ -141,7 +141,7 @@ struct InstrumentFlow: View {
             }
         }
         .brandScreenBackground()
-        .navigationTitle(stage == .analyse ? tool.title : stage == .result ? (outcome?.mode == .single ? "Photo" : outcome?.mode == .focus ? "Focus stack" : "Stacked result") : instrument.rawValue)
+        .navigationTitle(stage == .analyse ? tool.title : stage == .result ? (outcome?.mode == .single ? "Photo" : outcome?.mode == .focus ? "Focus stack" : outcome?.mode == .stars ? "Star stack" : "Stacked result") : instrument.rawValue)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(stage != .mode)
         .toolbar {
@@ -420,7 +420,7 @@ private struct CameraScreen: View {
                 if placeholder { CameraLayoutPlaceholder() } else { CameraPreview(session: camera.session) }
                 VStack {
                     HStack {
-                        PreviewLabel(text: mode == .single ? "SINGLE PHOTO" : mode == .focus ? "FOCUS SWEEP · \(mode.frames) FRAMES" : "STACK · \(mode.frames) FRAMES")
+                        PreviewLabel(text: mode == .single ? "SINGLE PHOTO" : mode == .focus ? "FOCUS SWEEP · \(mode.frames) FRAMES" : mode == .stars ? "STARS · \(mode.frames) FRAMES" : "STACK · \(mode.frames) FRAMES")
                         Spacer()
                         PreviewLabel(text: String(format: "%.1f×", locale: Locale(identifier: "en_US_POSIX"), camera.zoom))
                     }
@@ -557,7 +557,7 @@ private struct ResultScreen: View {
                                 Text(outcome?.message ?? (saveError.isEmpty ? "No result." : saveError)).font(.subheadline).foregroundColor(colors.text)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
-                            Text(outcome?.mode == .focus ? "Shared C++ engine · translation registration · per-pixel sharpest frame" : "Shared C++ engine · translation registration · aligned mean stack").font(.caption).foregroundColor(colors.secondaryText)
+                            Text(outcome?.mode == .focus ? "Shared C++ engine · translation registration · per-pixel sharpest frame" : outcome?.mode == .stars ? "Shared C++ engine · star matching (turn and shift) · aligned mean stack" : "Shared C++ engine · translation registration · aligned mean stack").font(.caption).foregroundColor(colors.secondaryText)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(14)
@@ -568,7 +568,7 @@ private struct ResultScreen: View {
                         VStack(spacing: 0) {
                             InfoRow(systemImage: nil, accent: accent, title: "Frames requested", detail: nil, value: String((outcome?.mode ?? .stack).frames))
                             Hairline()
-                            InfoRow(systemImage: nil, accent: accent, title: "Frames aligned", detail: nil, value: outcome.map { String($0.shifts?.count ?? 0) } ?? "—")
+                            InfoRow(systemImage: nil, accent: accent, title: "Frames aligned", detail: nil, value: outcome.map { o in String(o.stars.flatMap { $0.status == EngineBridge.ok ? $0.alignedCount : nil } ?? o.shifts?.count ?? 0) } ?? "—")
                             Hairline()
                             InfoRow(systemImage: nil, accent: accent, title: "Largest shift", detail: nil,
                                     value: outcome?.shifts.map { StackSummary.formatShift(StackSummary.largestShift($0)) } ?? "—")
@@ -577,11 +577,11 @@ private struct ResultScreen: View {
                                     value: synthetic ? "None · synthetic" : saved != nil ? "Yes · saved on this device" : "Yes · with the result")
                         }
                     }
-                    if instrument == .microscope && outcome?.analysis != nil && processing.isEmpty {
+                    if outcome?.analysis != nil && processing.isEmpty {
                         SectionLabel(text: "Analyse").padding(.horizontal, 4)
                         GlassPanel(corner: 18) {
                             VStack(spacing: 0) {
-                                ForEach(Array(AnalysisTool.allCases.enumerated()), id: \.offset) { i, t in
+                                ForEach(Array(AnalysisTool.available(instrument).enumerated()), id: \.offset) { i, t in
                                     if i > 0 { Hairline() }
                                     Button { analyse(t) } label: {
                                         InfoRow(systemImage: t.systemImage, accent: accent, title: t.title, detail: nil) {

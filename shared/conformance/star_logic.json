@@ -122,5 +122,9 @@
    "height": 1024,
    "expected": "Fewer than two frames showed enough matching stars, so nothing was stacked. The originals are kept as captured."
   }
- ]
+ ],
+ "provenance": {
+  "operation": "ma_star_stack_gray8",
+  "limitations": "Star stack of a reduced grey working copy on this device: frames aligned by rotation and translation from matched stars (no lens-distortion or field-rotation-centre model) and averaged; frames that did not match were left out. shifts_px lists rounded translations only. Engineering output, not an astrometric, photometric or limiting-magnitude claim. Originals are unmodified."
+ }
 }
