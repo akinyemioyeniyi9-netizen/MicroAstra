@@ -169,7 +169,7 @@ class SharedConformanceTest {
             assertFalse("CI must provide MICROASTRA_HOST_JNI (desktop build of the JNI bridge)", required)
             assumeTrue("Host JNI engine not provided", false)
         }
-        assertEquals(2047L, EngineBridge.flags())
+        assertEquals(4095L, EngineBridge.flags())
         load("engine_registration.json").getJSONArray("cases").objects().forEach { c ->
             val name = c.getString("name")
             val width = c.getInt("width")
