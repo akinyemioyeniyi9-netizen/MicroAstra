@@ -177,6 +177,32 @@ typedef struct {
 /* Largest 1/2/5 x 10^k micrometre bar not longer than target_fraction (0.05..0.5) of the width. */
 ma_status ma_scale_bar(double um_per_px, uint32_t image_width_px, double target_fraction,
                        ma_scale_bar_v1 *out);
+/* B21 focus stacking (extended depth of field), core/src/focus_stack.cpp. Frames of the same scene
+ * at different focus distances are aligned by integer translation (up to MA_FOCUS_MARGIN+4 px) to
+ * the frame with the most detail; each output pixel is the captured value from the frame that is
+ * sharpest there (windowed modified Laplacian, 5x5 median-filtered choice). out_index (optional)
+ * receives the chosen frame per pixel, or MA_FOCUS_UNDETERMINED where no frame had enough detail
+ * (those pixels take the reference frame's value). Output is width-2*MA_FOCUS_BORDER by
+ * height-2*MA_FOCUS_BORDER. Translation only: no focus-breathing (scale) or rotation correction;
+ * nothing is synthesised. The index is a relative focus order, not a calibrated depth. */
+#define MA_CAP_FOCUS_STACK UINT64_C(128)
+#define MA_FOCUS_MAX_FRAMES 16u
+#define MA_FOCUS_MARGIN 16u
+#define MA_FOCUS_BORDER 20u
+#define MA_FOCUS_MIN_SIZE 96u
+#define MA_FOCUS_UNDETERMINED 255u
+typedef struct {
+    uint32_t struct_size, abi_version;
+    uint32_t frame_count, width, height;
+    uint32_t reference_frame;                                 /* frame the others were aligned to */
+    int32_t dx[MA_FOCUS_MAX_FRAMES], dy[MA_FOCUS_MAX_FRAMES]; /* frame(x+dx, y+dy) ~ reference(x, y) */
+    uint32_t unaligned_mask; /* bit i: alignment of frame i was ambiguous (shift 0 used) */
+    uint64_t pixels_from_frame[MA_FOCUS_MAX_FRAMES];
+    uint64_t undetermined_pixels;
+} ma_focus_stack_v1;
+ma_status ma_focus_stack_gray8(ma_context *ctx, const ma_frame_v1 *const *frames, uint32_t count,
+                               uint8_t *out_pixels, uint8_t *out_index, size_t out_capacity,
+                               ma_focus_stack_v1 *info);
 #ifdef __cplusplus
 }
 #endif

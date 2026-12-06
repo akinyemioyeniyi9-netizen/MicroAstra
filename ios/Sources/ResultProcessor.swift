@@ -118,6 +118,10 @@ public enum ResultProcessor {
                            provenance: provenance("DECODE_FAILED", firstImage?.width, firstImage?.height, nil, nil, nil, nil),
                            message: "The frames could not be prepared for stacking. The originals are kept as captured.")
         }
+        if mode == .focus {
+            return focus(instrument: instrument, mode: mode, frames: frames, display: display, grays: grays, width: first.width, height: first.height,
+                         provenance: provenance, progress: progress)
+        }
         progress("Aligning and stacking on device")
         let burst = EngineBridge.burstStack(grays, width: first.width, height: first.height)
         let status = StackSummary.statusName(burst.status)
@@ -135,6 +139,29 @@ public enum ResultProcessor {
                        message: "Stacked \(frames.count) frames on this device. Grey working copy, \(burst.width) × \(burst.height) px.",
                        analysis: AnalysisImage(pixels: pixels, width: burst.width, height: burst.height),
                        geometry: capture?.at(width: burst.width, height: burst.height))
+    }
+
+    /// B21: focus stack of a sweep. Frames differ in focus and magnification, so the result carries no scale geometry.
+    private static func focus(instrument: Instrument, mode: CaptureMode, frames: [Data], display: CGImage?, grays: [[UInt8]], width: Int, height: Int,
+                              provenance: (String?, Int?, Int?, [[Int]]?, Int?, Int?, Int?) -> ProvenanceInput,
+                              progress: (String) -> Void) -> Outcome {
+        progress("Aligning and focus stacking on device")
+        let stack = FocusStackBridge.stack(grays, width: width, height: height)
+        let status = StackSummary.statusName(stack.status)
+        guard stack.status == EngineBridge.ok, let pixels = stack.pixels, let result = grayImage(pixels, width: stack.width, height: stack.height),
+              let encoded = png(result) else {
+            let message = stack.status == EngineBridge.ambiguous
+                ? "The frames could not be aligned with confidence (too little detail, or the phone moved), so nothing was merged. The originals are kept as captured."
+                : "The engine did not focus stack these frames (\(status)). The originals are kept as captured."
+            return Outcome(instrument: instrument, mode: mode, originals: frames, display: display, resultPNG: nil, shifts: nil,
+                           provenance: provenance(status, width, height, nil, nil, nil, nil), message: message)
+        }
+        let used = FocusSummary.framesUsed(stack.index ?? [], frameCount: frames.count)
+        return Outcome(instrument: instrument, mode: mode, originals: frames, display: result, resultPNG: encoded, shifts: stack.shifts,
+                       provenance: provenance(status, width, height, stack.shifts, nil, stack.width, stack.height),
+                       message: FocusSummary.message(frames: frames.count, used: used, undeterminedFraction: stack.undeterminedFraction,
+                                                     width: stack.width, height: stack.height),
+                       analysis: AnalysisImage(pixels: pixels, width: stack.width, height: stack.height), geometry: nil)
     }
 }
 

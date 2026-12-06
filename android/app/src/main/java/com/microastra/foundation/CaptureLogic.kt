@@ -8,10 +8,31 @@ import java.util.Locale
  * shared/conformance/app_logic.json. No Android APIs here, so every rule runs in JVM unit tests.
  */
 
-/** Single photo, or a burst aligned and stacked by the shared C++ engine (at most EngineBridge.MAX_FRAMES). */
-enum class CaptureMode(val frames: Int, val key: String) {
-    SINGLE(1, "single"),
-    STACK(8, "stack"),
+/**
+ * Single photo; a burst aligned and stacked by the shared C++ engine (at most EngineBridge.MAX_FRAMES); or (B21,
+ * Microscope only) a focus sweep merged by focus stacking.
+ */
+enum class CaptureMode(val frames: Int, val key: String, val label: String) {
+    SINGLE(1, "single", "Single"),
+    STACK(8, "stack", "Stack"),
+    FOCUS(8, "focus", "Focus"),
+    ;
+
+    /** One line for the mode screen. */
+    val detail: String get() = when (this) {
+        SINGLE -> "One standard photo"
+        STACK -> "$frames frames, aligned and stacked on device"
+        FOCUS -> "$frames frames across a short focus sweep, merged for depth of field"
+    }
+
+    /** Engine operation recorded in provenance. */
+    val operation: String get() = if (this == FOCUS) "ma_focus_stack_gray8" else "ma_burst_stack_gray8"
+
+    companion object {
+        /** Modes offered for [instrument]: focus stacking is for close subjects only. */
+        fun available(instrument: Instrument): List<CaptureMode> =
+            if (instrument == Instrument.Microscope) listOf(SINGLE, STACK, FOCUS) else listOf(SINGLE, STACK)
+    }
 }
 
 /** A rear camera as the platform reports it. [closestFocusMetres] is null when the lens reports no focus range. */
@@ -119,6 +140,11 @@ object Provenance {
     const val FORMAT = "microastra.result.v1"
     const val LIMITATIONS = "Translation-only alignment and mean stacking of a reduced grey working copy on this device. " +
         "Engineering output, not a measurement, calibration or resolution claim. Originals are unmodified."
+    const val FOCUS_LIMITATIONS = "Focus stack of a reduced grey working copy on this device: each pixel is taken from the frame " +
+        "that is sharpest there after translation-only alignment. Frames differ in focus and magnification, so no scale applies. " +
+        "Engineering output, not a measurement or depth claim. Originals are unmodified."
+
+    fun limitationsText(mode: CaptureMode): String = if (mode == CaptureMode.FOCUS) FOCUS_LIMITATIONS else LIMITATIONS
 
     private fun str(s: String): String = buildString {
         append('"')
@@ -137,7 +163,7 @@ object Provenance {
         val stacked = p.resultWidth != null && p.resultHeight != null
         val originals = p.originals.mapIndexed { i, (bytes, sha) -> "{\"file\":${str(originalName(i))},\"bytes\":$bytes,\"sha256\":${str(sha)}}" }
         val engine = if (p.engineStatus == null) "null" else
-            "{\"abi\":${num(p.engineAbi)},\"operation\":\"ma_burst_stack_gray8\",\"status\":${str(p.engineStatus)}," +
+            "{\"abi\":${num(p.engineAbi)},\"operation\":${str(p.mode.operation)},\"status\":${str(p.engineStatus)}," +
                 "\"working_width\":${num(p.workingWidth)},\"working_height\":${num(p.workingHeight)}}"
         val shifts = p.shifts?.joinToString(",", "[", "]") { (dx, dy) -> "[$dx,$dy]" } ?: "null"
         val result = if (stacked) "{\"file\":\"result.png\",\"width\":${p.resultWidth},\"height\":${p.resultHeight},\"pixel_format\":\"GRAY8\"}" else "null"
@@ -145,7 +171,7 @@ object Provenance {
             "\"platform\":${str(p.platform)},\"capture_mode\":${str(p.mode.key)},\"lens\":${str(p.lens)}," +
             "\"frames_requested\":${p.framesRequested},\"frames_captured\":${p.originals.size},\"engine\":$engine," +
             "\"shifts_px\":$shifts,\"failed_frame\":${num(p.failedFrame)},\"result\":$result," +
-            "\"originals\":${originals.joinToString(",", "[", "]")},\"limitations\":${str(LIMITATIONS)}" +
+            "\"originals\":${originals.joinToString(",", "[", "]")},\"limitations\":${str(limitationsText(p.mode))}" +
             (p.geometry?.let { ",\"geometry\":${it.json()}" } ?: "") + "}"
     }
 
