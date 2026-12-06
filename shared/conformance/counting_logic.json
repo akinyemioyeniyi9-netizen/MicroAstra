@@ -1,0 +1,61 @@
+{
+ "schema_version": 1,
+ "purpose": "B22 shared wording of a count. Android (CountingBridge.kt) and iOS (Counting.swift) must both pass. Pure logic; no biological or medical claim.",
+ "summary": [
+  {
+   "status": 0,
+   "low": 54,
+   "high": 54,
+   "clumps": 0,
+   "unresolved": 0,
+   "edge": 0,
+   "median": 113.0,
+   "um": null,
+   "expected": "54 objects"
+  },
+  {
+   "status": 0,
+   "low": 1,
+   "high": 1,
+   "clumps": 0,
+   "unresolved": 0,
+   "edge": 0,
+   "median": 50.0,
+   "um": null,
+   "expected": "1 object"
+  },
+  {
+   "status": 0,
+   "low": 37,
+   "high": 41,
+   "clumps": 3,
+   "unresolved": 2,
+   "edge": 1,
+   "median": 113.0,
+   "um": null,
+   "expected": "37–41 objects (3 may be touching objects; 2 too small to resolve, not counted; 1 at the edge, not counted)"
+  },
+  {
+   "status": 0,
+   "low": 12,
+   "high": 12,
+   "clumps": 0,
+   "unresolved": 0,
+   "edge": 0,
+   "median": 113.0,
+   "um": 0.5,
+   "expected": "12 objects, median diameter 6.0 µm"
+  },
+  {
+   "status": 7,
+   "low": 0,
+   "high": 0,
+   "clumps": 0,
+   "unresolved": 0,
+   "edge": 0,
+   "median": 0.0,
+   "um": null,
+   "expected": "Not counted: the image does not separate objects from the background clearly enough, or most objects are too small to resolve."
+  }
+ ]
+}

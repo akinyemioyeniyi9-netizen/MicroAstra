@@ -2,12 +2,13 @@ import Foundation
 
 /// Analysis tools offered on a Microscope result. Mirrors android/.../AnalysisTools.kt.
 enum AnalysisTool: CaseIterable, Hashable {
-    case calibrate, measure
+    case calibrate, measure, count
 
     var title: String {
         switch self {
         case .calibrate: return "Calibrate scale"
         case .measure: return "Measure length"
+        case .count: return "Count objects"
         }
     }
 
@@ -15,6 +16,7 @@ enum AnalysisTool: CaseIterable, Hashable {
         switch self {
         case .calibrate: return "ruler"
         case .measure: return "arrow.left.and.right"
+        case .count: return "circle.grid.cross"
         }
     }
 }
@@ -99,7 +101,7 @@ struct AnalysisScreen: View {
                         VStack(alignment: .leading, spacing: 8) {
                             switch tool {
                             case .calibrate: calibratePanel(colors, lengthPx)
-                            case .measure: measurePanel(colors, lengthPx)
+                            case .measure, .count: measurePanel(colors, lengthPx)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,7 +145,7 @@ struct AnalysisScreen: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(ScaleMeasurement.formatBar(um: bar.lengthUm)).font(.caption.weight(.semibold)).foregroundColor(.white)
                                 .shadow(color: .black, radius: 2)
-                            Rectangle().fill(Color.white).frame(width: bar.lengthPx * sx, height: 4)
+                            Rectangle().fill(Color.white).frame(width: CGFloat(bar.lengthPx) * sx, height: 4)
                                 .overlay(Rectangle().stroke(Color.black.opacity(0.7), lineWidth: 1))
                         }
                         .padding(12)
@@ -245,6 +247,100 @@ struct AnalysisScreen: View {
                 .buttonStyle(.borderedProminent).tint(accent).disabled(!canSave).layoutPriority(1)
         }
         .padding(16)
+    }
+}
+
+/// B22: count resolved objects on the grey working image with the shared engine. Markers show what was counted, what
+/// may be touching objects, and what was left out (too small, or cut by the edge). The engine abstains when objects do
+/// not separate from the background. Counting is of image regions, not identification (Gate R7-05).
+struct CountScreen: View {
+    let accent: Color
+    let image: AnalysisImage
+    let geometry: ScaleMeasurement.Geometry?
+    let calibrations: CalibrationStore
+    @Environment(\.colorScheme) private var scheme
+    @State private var polarity = CountingBridge.polarityAuto
+    @State private var count: CountingBridge.Count?
+    @State private var busy = false
+
+    private var applicable: ScaleMeasurement.Calibration? { geometry.flatMap { calibrations.applicable(to: $0) } }
+    private var cgImage: CGImage? { ResultProcessor.grayImage(image.pixels, width: image.width, height: image.height) }
+
+    private func run(_ p: UInt32) {
+        busy = true
+        let pixels = image.pixels, w = image.width, h = image.height
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = CountingBridge.count(pixels: pixels, width: w, height: h, polarity: p)
+            DispatchQueue.main.async {
+                if p == polarity { count = result }
+                busy = false
+            }
+        }
+    }
+
+    var body: some View {
+        let colors = BrandColors.resolve(scheme)
+        let ok = count?.status == EngineBridge.ok
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                ZStack {
+                    Color.black
+                    if let cgImage { Image(decorative: cgImage, scale: 1).resizable().interpolation(.none) }
+                    if let c = count, ok {
+                        Canvas { ctx, size in
+                            let sx = size.width / CGFloat(image.width), sy = size.height / CGFloat(image.height)
+                            for o in c.objects {
+                                let p = CGPoint(x: CGFloat(o.cx) * sx, y: CGFloat(o.cy) * sy)
+                                if o.flags & CountingBridge.counted != 0 {
+                                    let r = CGFloat(min(max((Double(o.areaPx) / Double.pi).squareRoot() * Double(sx), 4), 60) + 3)
+                                    let ring = Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r))
+                                    let tint = o.flags & CountingBridge.clump != 0 ? Color(brandHex: 0xF59E0B) : accent
+                                    ctx.stroke(ring, with: .color(.black.opacity(0.6)), lineWidth: 3)
+                                    ctx.stroke(ring, with: .color(tint), lineWidth: 1.5)
+                                } else {
+                                    ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2, y: p.y - 2, width: 4, height: 4)), with: .color(.gray))
+                                }
+                            }
+                        }
+                    }
+                }
+                .aspectRatio(CGFloat(image.width) / CGFloat(image.height), contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(accent.opacity(0.5), lineWidth: 1))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(ok ? "Grey working image with \(count?.objects.count ?? 0) markers: rings for counted objects, amber rings for possible "
+                                    + "touching objects, small grey dots for objects left out" : "Grey working image, no count markers")
+                InstrumentSegments(options: [(CountingBridge.polarityAuto, "Auto"), (CountingBridge.polarityDark, "Dark objects"),
+                                             (CountingBridge.polarityBright, "Bright objects")],
+                                   selection: Binding(get: { polarity }, set: { if !busy { polarity = $0; run($0) } }), accent: accent)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                GlassPanel(corner: 18) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if busy || count == nil {
+                            Text("Counting on device…").font(.headline).foregroundColor(colors.text)
+                        } else if let c = count {
+                            Text(CountingBridge.summary(status: c.status, countLow: c.countLow, countHigh: c.countHigh, clumps: c.clumps,
+                                                        unresolved: c.unresolved, edge: c.edge, medianAreaPx: c.medianAreaPx,
+                                                        umPerPx: applicable?.umPerPx))
+                                .font(.headline).foregroundColor(colors.text).fixedSize(horizontal: false, vertical: true)
+                            if ok && c.objectsTotal > c.objects.count {
+                                Text("Showing \(c.objects.count) of \(c.objectsTotal) markers.").font(.caption).foregroundColor(colors.secondaryText)
+                            }
+                        }
+                        if applicable == nil {
+                            Text("Sizes are shown only when a scale calibration applies to this image.").font(.caption).foregroundColor(colors.secondaryText)
+                        }
+                        Text("Counts separated image regions; it does not identify what they are. Not for medical or diagnostic use. Unvalidated until checked on this phone.")
+                            .font(.caption).foregroundColor(colors.secondaryText).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.horizontal, 16).padding(.bottom, 12)
+        }
+        .onAppear { if count == nil { run(polarity) } }
     }
 }
 #endif

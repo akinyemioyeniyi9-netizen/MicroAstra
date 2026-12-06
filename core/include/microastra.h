@@ -203,6 +203,46 @@ typedef struct {
 ma_status ma_focus_stack_gray8(ma_context *ctx, const ma_frame_v1 *const *frames, uint32_t count,
                                uint8_t *out_pixels, uint8_t *out_index, size_t out_capacity,
                                ma_focus_stack_v1 *info);
+/* B22 counting of resolved objects (core/src/counting.cpp). The background is flattened (box mean,
+ * half-size 32 px), the image is split by Otsu's threshold, 8-connected components are labelled and
+ * measured. Components touching the frame edge are not counted (partial). Components smaller than
+ * min_area_px are "unresolved" and not counted; components larger than 3x the median counted area,
+ * or elongated (axis ratio > 1.5), are "possible clumps" of touching objects,
+ * which widens the reported count to a range (elongated single objects are therefore reported as
+ * possible clumps: conservative). Returns
+ * MA_AMBIGUOUS (abstains) when there is no clear two-class split (separability < 0.5), nothing is
+ * counted, unresolved objects outnumber counted ones, or clumps exceed 20 % of counted objects.
+ * Counting is of image regions; it is not identification, and no biological or medical claim. */
+#define MA_CAP_OBJECT_COUNT UINT64_C(256)
+#define MA_COUNT_POLARITY_AUTO 0u
+#define MA_COUNT_POLARITY_DARK 1u
+#define MA_COUNT_POLARITY_BRIGHT 2u
+#define MA_OBJECT_COUNTED 1u
+#define MA_OBJECT_CLUMP 2u
+#define MA_OBJECT_UNRESOLVED 4u
+#define MA_OBJECT_EDGE 8u
+typedef struct {
+    double cx, cy;           /* centroid, pixels */
+    uint32_t area_px;        /* pixel count */
+    uint32_t flags;          /* MA_OBJECT_* */
+    uint32_t x0, y0, x1, y1; /* inclusive bounding box */
+} ma_object_v1;
+typedef struct {
+    uint32_t struct_size, abi_version;
+    uint32_t polarity;              /* polarity used (DARK or BRIGHT) */
+    uint32_t threshold;             /* on the flattened image, 0..255 */
+    double separability;            /* Otsu between-class / total variance, 0..1 */
+    uint32_t counted;               /* resolved, separate, not at the edge */
+    uint32_t clumps;                /* counted components that look like touching objects */
+    uint32_t count_low, count_high; /* count range allowing clumps to hold several objects */
+    uint32_t unresolved, edge;
+    double median_area_px;
+    uint32_t objects_written; /* entries written to out_objects (at most capacity) */
+    uint32_t objects_total;   /* all components found */
+} ma_count_v1;
+ma_status ma_count_objects_gray8(ma_context *ctx, const ma_frame_v1 *frame, uint32_t polarity,
+                                 uint32_t min_area_px, ma_object_v1 *out_objects, uint32_t capacity,
+                                 ma_count_v1 *info);
 #ifdef __cplusplus
 }
 #endif
